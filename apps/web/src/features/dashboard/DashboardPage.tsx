@@ -34,6 +34,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   JOB_STATUS_LABELS,
   ROLES,
+  type BranchStoreDashboardDto,
   type JobStatus,
   type TransferDto,
   type DayBookDto,
@@ -224,38 +225,100 @@ function AccountsDashboard() {
 // ─── Storekeeper ────────────────────────────────────────────────────────────
 
 function StoreDashboard() {
-  const requests = useQuery({ queryKey: ['inventory', 'requests', 'dash'], queryFn: () => api.get<PartRequestDto[]>('/inventory/part-requests?status=open') });
-  const low = useQuery({
-    queryKey: ['inventory', 'stock', 'low-dash'],
-    queryFn: () => api.get<Paginated<StockRowDto>>('/inventory/stock?lowOnly=true&pageSize=200'),
+  const q = useQuery({
+    queryKey: ['inventory', 'branch-dashboard'],
+    queryFn: () => api.get<BranchStoreDashboardDto>('/inventory/branch-dashboard'),
+    refetchInterval: 120_000,
   });
-  const incoming = useQuery({ queryKey: ['inventory', 'transfers', 'incoming', 'dash'], queryFn: () => api.get<unknown[]>('/inventory/transfers?view=incoming') });
-  const pending = requests.data?.filter((r) => r.status === 'REQUESTED').length;
-  const waiting = requests.data?.filter((r) => r.status === 'NOT_AVAILABLE').length;
+  const d = q.data;
 
   return (
-    <>
+    <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <StatCard label="Part requests to handle" value={pending} to="/store/requests" tone={pending ? 'warning' : 'default'} icon={Inbox} />
-        <StatCard label="Waiting for stock" value={waiting} to="/store/requests" icon={PackageSearch} />
-        <StatCard label="Low-stock parts" value={low.data?.total} to="/store/stock" tone={low.data?.total ? 'critical' : 'default'} icon={AlertTriangle} />
-        <StatCard label="Parts to receive" value={incoming.data?.length} to="/store/transfers" tone="brand" icon={ArrowLeftRight} hint="From other branches" />
+        <StatCard label="Total Available Stock" value={d?.totalAvailableStock} to="/store/stock" tone="brand" icon={PackageCheck} />
+        <StatCard label="Stock Value" value={d ? formatCurrency(d.stockValue) : undefined} to="/store/stock" tone="info" icon={Wallet} />
+        <StatCard label="Pending Receiving" value={d?.pendingReceiving} to="/store/transfers" tone={d?.pendingReceiving ? 'warning' : 'default'} icon={ArrowLeftRight} hint="View Details →" />
+        <StatCard label="Today's Received" value={d?.todayReceived} to="/store/ledger" tone="brand" icon={Inbox} />
+        <StatCard label="Low Stock Alert" value={d?.lowStockAlert} to="/store/stock" tone={d?.lowStockAlert ? 'critical' : 'default'} icon={AlertTriangle} />
+        <StatCard label="Out of Stock" value={d?.outOfStock} to="/store/stock" tone={d?.outOfStock ? 'critical' : 'default'} icon={PackageSearch} />
+        <StatCard label="Today's Consumption" value={d?.todayConsumption} to="/store/reports" icon={Wrench} />
+        <StatCard label="Pending Spare Parts" value={d?.pendingSpareParts} to="/store/requests" tone={d?.pendingSpareParts ? 'warning' : 'default'} icon={Clock} />
       </div>
-      {!!low.data?.items.length && (
-        <Card title="Low stock — reorder" icon={AlertTriangle} subtitle="At or below the reorder level">
-          <ul className="divide-y divide-slate-100 text-sm">
-            {low.data.items.map((r) => (
-              <li key={r.part.id} className="flex justify-between py-2">
-                <span>
-                  <span className="font-mono font-semibold">{r.part.code}</span> · {r.part.name}
-                </span>
-                <span className="font-semibold text-red-600">{r.quantity} left</span>
-              </li>
-            ))}
-          </ul>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Stock Receiving" subtitle="Verify physical stock before clicking Receive">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-2">Transfer No.</th>
+                  <th className="py-2 pr-2">Dispatch Date</th>
+                  <th className="py-2 pr-2">Product</th>
+                  <th className="py-2 pr-2 text-right">Qty</th>
+                  <th className="py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(d?.recentReceiving ?? []).map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-2 pr-2 font-mono font-semibold">{r.transferNo}</td>
+                    <td className="py-2 pr-2">{r.dispatchDate}</td>
+                    <td className="py-2 pr-2">{r.product}</td>
+                    <td className="py-2 pr-2 text-right">{r.quantity}</td>
+                    <td className="py-2">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${r.status === 'RECEIVED' ? 'bg-emerald-50 text-emerald-700' : r.status === 'SENT' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>
+                        {r.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {!d?.recentReceiving?.length && (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-400">
+                      No incoming dispatches
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </Card>
-      )}
-    </>
+
+        <Card title="Branch Inventory" subtitle="Current branch spare part availability">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-2">Brand</th>
+                  <th className="py-2 pr-2">Model</th>
+                  <th className="py-2 pr-2">Part Name</th>
+                  <th className="py-2 pr-2 text-right">Available Qty</th>
+                  <th className="py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(d?.inventoryPreview ?? []).map((item) => (
+                  <tr key={item.partId}>
+                    <td className="py-2 pr-2">{item.brand ?? '–'}</td>
+                    <td className="py-2 pr-2">{item.model ?? '–'}</td>
+                    <td className="py-2 pr-2">
+                      {item.partName}
+                      {item.color ? ` (${item.color})` : ''}
+                    </td>
+                    <td className="py-2 pr-2 text-right font-semibold">{item.availableQty}</td>
+                    <td className="py-2">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${item.status === 'In Stock' ? 'bg-emerald-50 text-emerald-700' : item.status === 'Low Stock' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>
+                        {item.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    </div>
   );
 }
 

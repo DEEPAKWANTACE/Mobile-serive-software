@@ -4,7 +4,15 @@ import { formatCurrency, formatDateTime } from '@/lib/format';
 import { openPrintWindow, writeTable } from '@/lib/print-table';
 import { downloadXlsx } from '@/lib/xlsx';
 
-export const SUPPLY_LINE_STATUS = { SENT: 'In transit', RECEIVED: 'Received', CANCELLED: 'Cancelled' } as const;
+export const SUPPLY_LINE_STATUS: Record<SupplyDto['lines'][number]['status'], string> = {
+  REQUESTED: 'Requested',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+  SENT: 'In transit',
+  PARTIALLY_RECEIVED: 'Partially Received',
+  RECEIVED: 'Received',
+  CANCELLED: 'Cancelled',
+};
 
 const HEADERS = ['Part code', 'Product', 'Quantity', 'Rate', 'Amount', 'Status', 'Received qty'];
 

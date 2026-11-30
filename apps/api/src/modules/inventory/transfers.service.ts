@@ -1,4 +1,12 @@
-import { ROLES, STORE_ROLES, type StockTransferCreateData, type StockTransferDto, type StockTransferListQuery, type StockTransferReceiveData } from '@msm/shared';
+import {
+  ROLES,
+  STORE_ROLES,
+  type StockTransferCreateData,
+  type StockTransferDto,
+  type StockTransferListQuery,
+  type StockTransferReceiveData,
+  type StockTransferRequestData,
+} from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { assertBranchAccess } from '../../lib/access.ts';
 import { HttpError } from '../../lib/http-error.ts';
@@ -6,39 +14,78 @@ import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { applyMovement } from './stock.ts';
+import { notifyWaitingJobsForPart } from './spare-notify.ts';
 
-/** Parts moving between branch stores: stock leaves on send, arrives on receive, returns on cancel. */
+/** Parts moving between branch stores: request -> approve -> dispatch (stock leaves) -> receive (stock arrives). */
 
 const select = {
   id: true,
   quantity: true,
   status: true,
   note: true,
+  requestedAt: true,
+  approvedAt: true,
   sentAt: true,
   receivedAt: true,
   receivedQuantity: true,
   discrepancyNote: true,
-  part: { select: { id: true, code: true, name: true, category: true, color: true, costPrice: true, sellingPrice: true } },
+  shortageResolved: true,
+  shortageNote: true,
+  part: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      category: true,
+      subcategory: true,
+      color: true,
+      costPrice: true,
+      branchSalePrice: true,
+      sellingPrice: true,
+      brand: { select: { name: true } },
+      deviceModel: { select: { name: true } },
+    },
+  },
   fromBranch: { select: { id: true, code: true, name: true } },
   toBranch: { select: { id: true, code: true, name: true } },
+  requestedBy: { select: { name: true } },
+  approvedBy: { select: { name: true } },
   sentBy: { select: { name: true } },
   receivedBy: { select: { name: true } },
 } satisfies Prisma.StockTransferSelect;
 
 const toDto = (t: Prisma.StockTransferGetPayload<{ select: typeof select }>): StockTransferDto => ({
   id: t.id,
-  part: { ...t.part, costPrice: t.part.costPrice?.toNumber() ?? null, sellingPrice: t.part.sellingPrice.toNumber() },
+  part: {
+    id: t.part.id,
+    code: t.part.code,
+    name: t.part.name,
+    category: t.part.category,
+    subcategory: t.part.subcategory,
+    color: t.part.color,
+    brand: t.part.brand?.name ?? null,
+    model: t.part.deviceModel?.name ?? null,
+    costPrice: t.part.costPrice?.toNumber() ?? null,
+    branchSalePrice: t.part.branchSalePrice?.toNumber() ?? null,
+    sellingPrice: t.part.sellingPrice.toNumber(),
+  },
   from: t.fromBranch,
   to: t.toBranch,
   quantity: t.quantity,
   status: t.status,
   note: t.note,
-  sentBy: t.sentBy.name,
-  sentAt: t.sentAt.toISOString(),
+  requestedBy: t.requestedBy?.name ?? null,
+  requestedAt: t.requestedAt?.toISOString() ?? null,
+  approvedBy: t.approvedBy?.name ?? null,
+  approvedAt: t.approvedAt?.toISOString() ?? null,
+  sentBy: t.sentBy?.name ?? null,
+  sentAt: t.sentAt?.toISOString() ?? null,
   receivedBy: t.receivedBy?.name ?? null,
   receivedAt: t.receivedAt?.toISOString() ?? null,
   receivedQuantity: t.receivedQuantity,
   discrepancyNote: t.discrepancyNote,
+  shortageResolved: t.shortageResolved,
+  shortageNote: t.shortageNote,
 });
 
 function assertStore(actor: Actor, branchId: string) {
@@ -101,7 +148,18 @@ export async function send(data: StockTransferCreateData, actor: Actor) {
 async function loadSent(id: string) {
   const t = await prisma.stockTransfer.findUnique({
     where: { id },
-    select: { id: true, status: true, partId: true, quantity: true, fromBranchId: true, toBranchId: true, fromBranch: { select: { code: true } }, toBranch: { select: { code: true } }, part: { select: { code: true } } },
+    select: {
+      id: true,
+      status: true,
+      partId: true,
+      quantity: true,
+      fromBranchId: true,
+      toBranchId: true,
+      supply: { select: { purchaseOrderId: true } },
+      fromBranch: { select: { code: true } },
+      toBranch: { select: { code: true } },
+      part: { select: { code: true, name: true } },
+    },
   });
   if (!t) throw HttpError.notFound('Transfer not found');
   if (t.status !== 'SENT') throw HttpError.conflict('This transfer was already received or cancelled');
@@ -120,11 +178,13 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
   const cancellingRecall = !receiving && isCentral(actor) && t.toBranchId === actor.branchId;
   if (!cancellingRecall) assertStore(actor, receiving ? t.toBranchId : t.fromBranchId);
 
+  const finalStatus = receiving && discrepancy ? 'PARTIALLY_RECEIVED' : status;
+
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.stockTransfer.updateMany({
       where: { id, status: 'SENT' },
       data: {
-        status,
+        status: finalStatus,
         receivedById: receiving ? actor.sub : null,
         receivedAt: new Date(),
         ...(receiving && { receivedQuantity: counted, discrepancyNote: discrepancy ? (tally?.note ?? null) : null }),
@@ -139,6 +199,26 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
       reference: receiving ? `From ${t.fromBranch.code}${discrepancy ? ` (sent ${t.quantity}, counted ${counted})` : ''}` : `Cancelled transfer to ${t.toBranch.code}`,
       actorId: actor.sub,
     });
+    if (receiving && counted > 0) {
+      await notifyWaitingJobsForPart(tx, t.toBranchId, t.partId, `${t.part.code} – ${t.part.name}`);
+    }
+    if (receiving && t.supply?.purchaseOrderId) {
+      const poId = t.supply.purchaseOrderId;
+      const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, select: { status: true } });
+      if (po && !['REJECTED', 'CLOSED'].includes(po.status)) {
+        const nextPoStatus = discrepancy ? 'PARTIALLY_RECEIVED' : 'RECEIVED';
+        await tx.purchaseOrder.update({ where: { id: poId }, data: { status: nextPoStatus } });
+        await tx.poStatusHistory.create({
+          data: {
+            purchaseOrderId: poId,
+            fromStatus: po.status,
+            toStatus: nextPoStatus,
+            note: discrepancy ? `Partial receipt: ${counted} of ${t.quantity} (${tally?.note})` : `Received ${counted} units`,
+            changedById: actor.sub,
+          },
+        });
+      }
+    }
     await recordAudit(
       {
         actorId: actor.sub,
@@ -158,17 +238,111 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
 export const receive = (id: string, actor: Actor, tally?: StockTransferReceiveData) => close(id, 'RECEIVED', actor, tally);
 export const cancel = (id: string, actor: Actor) => close(id, 'CANCELLED', actor);
 
+// ─── Branch-to-Branch Transfer Request -> Approval -> Dispatch ────────────────
+
+export async function requestTransfer(data: StockTransferRequestData, actor: Actor) {
+  const toBranchId = actor.branchId ?? data.toBranchId;
+  if (!toBranchId) throw HttpError.badRequest('Invalid request', { toBranchId: ['Select receiving branch'] });
+  assertStore(actor, toBranchId);
+  if (data.fromBranchId === toBranchId) throw HttpError.badRequest('Invalid request', { fromBranchId: ['Choose a different branch'] });
+  const [from, part] = await Promise.all([
+    prisma.branch.findUnique({ where: { id: data.fromBranchId }, select: { id: true, isActive: true } }),
+    prisma.part.findUnique({ where: { id: data.partId }, select: { id: true, isActive: true } }),
+  ]);
+  if (!from?.isActive) throw HttpError.badRequest('Invalid request', { fromBranchId: ['Select an active branch'] });
+  if (!part?.isActive) throw HttpError.badRequest('Invalid request', { partId: ['Select an active part'] });
+  const row = await prisma.stockTransfer.create({
+    data: {
+      partId: part.id,
+      fromBranchId: from.id,
+      toBranchId,
+      quantity: data.quantity,
+      status: 'REQUESTED',
+      note: data.note ?? null,
+      requestedById: actor.sub,
+      requestedAt: new Date(),
+      sentAt: null,
+    },
+    select,
+  });
+  return toDto(row);
+}
+
+export async function approveRequest(id: string, approve: boolean, actor: Actor, note?: string) {
+  const t = await prisma.stockTransfer.findUnique({ where: { id }, select: { id: true, status: true, fromBranchId: true } });
+  if (!t) throw HttpError.notFound('Transfer request not found');
+  if (t.status !== 'REQUESTED') throw HttpError.conflict('Transfer request already decided');
+  if (actor.role !== ROLES.SUPER_ADMIN && actor.role !== ROLES.CENTRAL_STOREKEEPER) {
+    assertStore(actor, t.fromBranchId);
+  }
+  const row = await prisma.stockTransfer.update({
+    where: { id },
+    data: {
+      status: approve ? 'APPROVED' : 'REJECTED',
+      approvedById: actor.sub,
+      approvedAt: new Date(),
+      ...(note && { note }),
+    },
+    select,
+  });
+  return toDto(row);
+}
+
+export async function dispatchApproved(id: string, actor: Actor) {
+  const t = await prisma.stockTransfer.findUnique({
+    where: { id },
+    select: { id: true, status: true, partId: true, fromBranchId: true, toBranchId: true, quantity: true, note: true, toBranch: { select: { code: true } }, part: { select: { code: true } } },
+  });
+  if (!t) throw HttpError.notFound('Transfer not found');
+  if (t.status !== 'APPROVED') throw HttpError.conflict('Transfer must be approved before dispatch');
+  if (actor.role !== ROLES.SUPER_ADMIN && actor.role !== ROLES.CENTRAL_STOREKEEPER) {
+    assertStore(actor, t.fromBranchId);
+  }
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.stockTransfer.update({
+      where: { id },
+      data: { status: 'SENT', sentById: actor.sub, sentAt: new Date() },
+      select,
+    });
+    await applyMovement(tx, {
+      partId: t.partId,
+      branchId: t.fromBranchId,
+      type: 'TRANSFER_OUT',
+      quantity: -t.quantity,
+      reference: `To ${t.toBranch.code} (Approved Request)`,
+      note: t.note,
+      actorId: actor.sub,
+    });
+    return toDto(row);
+  });
+}
+
+export async function resolveShortage(id: string, note: string | undefined, actor: Actor) {
+  const t = await prisma.stockTransfer.findUnique({ where: { id }, select: { id: true, status: true, toBranchId: true, fromBranchId: true } });
+  if (!t) throw HttpError.notFound('Transfer not found');
+  if (t.status !== 'PARTIALLY_RECEIVED') throw HttpError.conflict('Only partially received transfers have pending shortages');
+  if (actor.role !== ROLES.SUPER_ADMIN && actor.role !== ROLES.CENTRAL_STOREKEEPER) {
+    assertStore(actor, t.toBranchId);
+  }
+  const row = await prisma.stockTransfer.update({
+    where: { id },
+    data: { shortageResolved: true, shortageNote: note ?? 'Shortage resolved', status: 'RECEIVED' },
+    select,
+  });
+  return toDto(row);
+}
+
 export async function list(query: StockTransferListQuery, actor: Actor) {
   if (!STORE_ROLES.includes(actor.role)) throw HttpError.forbidden();
   const branch = isCentral(actor) ? (query.branchId ?? actor.branchId) : (actor.branchId ?? query.branchId);
   const where: Prisma.StockTransferWhereInput =
     query.view === 'incoming'
-      ? { status: 'SENT', ...(branch && { toBranchId: branch }) }
+      ? { status: { in: ['SENT', 'PARTIALLY_RECEIVED', 'REQUESTED', 'APPROVED'] }, ...(branch && { toBranchId: branch }) }
       : query.view === 'outgoing'
-        ? { status: 'SENT', ...(branch && { fromBranchId: branch }) }
+        ? { status: { in: ['SENT', 'REQUESTED', 'APPROVED'] }, ...(branch && { fromBranchId: branch }) }
         : branch
           ? { OR: [{ fromBranchId: branch }, { toBranchId: branch }] }
           : {};
-  const rows = await prisma.stockTransfer.findMany({ where, select, orderBy: { sentAt: 'desc' }, take: 200 });
+  const rows = await prisma.stockTransfer.findMany({ where, select, orderBy: [{ sentAt: 'desc' }, { requestedAt: 'desc' }], take: 200 });
   return rows.map(toDto);
 }

@@ -1,19 +1,25 @@
+import type {
+  BranchStoreDashboardDto,
+  JobStatus,
+  MovementListQuery,
+  PartRequestData,
+  PartRequestDto,
+  PartRequestListQuery,
+  SpareHoldDto,
+  StockAdjustmentData,
+  StockAdjustmentDecisionData,
+  StockAdjustmentRequestData,
+  StockAdjustmentRequestDto,
+  StockListQuery,
+  StockMovementDto,
+  StockReceiptData,
+  StockRowDto,
+} from '@msm/shared';
 import {
   PART_REQUEST_JOB_STATUSES,
   ROLES,
   SPARE_HOLD_STATUSES,
   STORE_ROLES,
-  type JobStatus,
-  type MovementListQuery,
-  type PartRequestData,
-  type PartRequestDto,
-  type PartRequestListQuery,
-  type SpareHoldDto,
-  type StockAdjustmentData,
-  type StockListQuery,
-  type StockMovementDto,
-  type StockReceiptData,
-  type StockRowDto,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { assertBranchAccess } from '../../lib/access.ts';
@@ -27,6 +33,7 @@ import { jobPartSelect, toJobPartDto } from './job-part.ts';
 import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
+import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
 
 /** Branch the store action applies to: own branch for branch staff; Super Admin must say which. */
 function storeBranch(actor: Actor, requested?: string | null) {
@@ -63,15 +70,33 @@ export async function stock(query: StockListQuery, actor: Actor) {
       id: true,
       code: true,
       name: true,
+      category: true,
+      subcategory: true,
+      color: true,
       reorderLevel: true,
       sellingPrice: true,
+      branchSalePrice: true,
+      costPrice: true,
+      brand: { select: { name: true } },
+      deviceModel: { select: { name: true } },
       stocks: { where: { branchId }, select: { quantity: true } },
     },
     orderBy: { code: 'asc' },
   });
-  let rows: StockRowDto[] = parts.map(({ stocks, sellingPrice, ...p }) => {
+  let rows: StockRowDto[] = parts.map(({ stocks, sellingPrice, branchSalePrice, costPrice, brand, deviceModel, ...p }) => {
     const quantity = stocks[0]?.quantity ?? 0;
-    return { part: { ...p, sellingPrice: sellingPrice.toNumber() }, quantity, low: quantity <= p.reorderLevel };
+    return {
+      part: {
+        ...p,
+        brand: brand?.name ?? null,
+        model: deviceModel?.name ?? null,
+        sellingPrice: sellingPrice.toNumber(),
+        branchSalePrice: branchSalePrice?.toNumber() ?? null,
+        costPrice: costPrice?.toNumber() ?? null,
+      },
+      quantity,
+      low: quantity <= p.reorderLevel,
+    };
   });
   if (query.lowOnly) rows = rows.filter((r) => r.low);
   const start = (query.page - 1) * query.pageSize;
@@ -85,6 +110,9 @@ async function activePart(partId: string) {
 }
 
 export async function receive(data: StockReceiptData, actor: Actor) {
+  if (actor.role === ROLES.STOREKEEPER) {
+    throw HttpError.forbidden('Branch Storekeepers cannot enter independent purchases. Receive stock dispatched from Main Store.');
+  }
   const branchId = storeBranch(actor, data.branchId);
   assertStore(actor, branchId);
   const part = await activePart(data.partId);
@@ -99,6 +127,7 @@ export async function receive(data: StockReceiptData, actor: Actor) {
       note: data.note,
       actorId: actor.sub,
     });
+    await notifyWaitingJobsForPart(tx, branchId, part.id, `${part.code} – ${part.name}`);
     await recordAudit(
       {
         actorId: actor.sub,
@@ -386,6 +415,16 @@ export async function markNotAvailable(id: string, note: string | null | undefin
       held = count > 0;
       if (held) await recordStatus(tx, { jobId: jp.job.id, from: jp.job.status, to: 'SPARE_PENDING', actorId: actor.sub, remark: `Spare not available: ${label}` });
     }
+    const jobRow = await tx.job.findUnique({ where: { id: jp.job.id }, select: { jobNumber: true } });
+    await autoCreateJobPo(tx, {
+      jobId: jp.job.id,
+      jobNumber: jobRow ? publicJobNumber(jobRow.jobNumber) : jp.job.id.slice(0, 8),
+      branchId: jp.job.currentBranchId,
+      actorId: actor.sub,
+      partId: jp.part.id,
+      spareText: label,
+      quantity: jp.quantity,
+    });
     await recordAudit(
       {
         actorId: actor.sub,
@@ -433,6 +472,225 @@ export async function returnToStock(id: string, note: string | null | undefined,
     );
     return { stockAfter: m.balanceAfter };
   });
+}
+
+// ─── Stock Adjustment Requests (Approval workflow) ──────────────────────────
+
+export async function listAdjustmentRequests(branchId: string | undefined, status: 'PENDING' | 'APPROVED' | 'REJECTED' | undefined, actor: Actor): Promise<StockAdjustmentRequestDto[]> {
+  const effectiveBranch = actor.role === ROLES.CENTRAL_STOREKEEPER || actor.role === ROLES.SUPER_ADMIN
+    ? branchId
+    : storeBranch(actor, branchId);
+  if (effectiveBranch) assertStore(actor, effectiveBranch);
+  const rows = await prisma.stockAdjustmentRequest.findMany({
+    where: {
+      ...(effectiveBranch && { branchId: effectiveBranch }),
+      ...(status && { status }),
+    },
+    select: {
+      id: true,
+      quantity: true,
+      reason: true,
+      note: true,
+      status: true,
+      requestedAt: true,
+      decidedAt: true,
+      decisionNote: true,
+      branch: { select: { id: true, code: true, name: true } },
+      part: { select: { id: true, code: true, name: true, color: true } },
+      requestedBy: { select: { name: true } },
+      decidedBy: { select: { name: true } },
+    },
+    orderBy: { requestedAt: 'desc' },
+    take: 100,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    branch: r.branch,
+    part: r.part,
+    quantity: r.quantity,
+    reason: r.reason,
+    note: r.note,
+    status: r.status,
+    requestedBy: r.requestedBy.name,
+    requestedAt: r.requestedAt.toISOString(),
+    decidedBy: r.decidedBy?.name ?? null,
+    decidedAt: r.decidedAt?.toISOString() ?? null,
+    decisionNote: r.decisionNote,
+  }));
+}
+
+export async function requestAdjustment(data: StockAdjustmentRequestData, actor: Actor) {
+  const branchId = storeBranch(actor, data.branchId);
+  assertStore(actor, branchId);
+  const part = await activePart(data.partId);
+  const row = await prisma.stockAdjustmentRequest.create({
+    data: {
+      branchId,
+      partId: part.id,
+      quantity: data.quantity,
+      reason: data.reason,
+      note: data.note,
+      requestedById: actor.sub,
+    },
+    select: { id: true, status: true },
+  });
+  return row;
+}
+
+export async function decideAdjustmentRequest(id: string, data: StockAdjustmentDecisionData, actor: Actor) {
+  const allowed = actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.BRANCH_MANAGER || actor.role === ROLES.CENTRAL_STOREKEEPER;
+  if (!allowed) throw HttpError.forbidden('Only Branch Manager, Central Storekeeper, or Super Admin can approve adjustments');
+
+  const reqRow = await prisma.stockAdjustmentRequest.findUnique({
+    where: { id },
+    select: { id: true, branchId: true, partId: true, quantity: true, reason: true, note: true, status: true, part: { select: { code: true } } },
+  });
+  if (!reqRow) throw HttpError.notFound('Adjustment request not found');
+  if (reqRow.status !== 'PENDING') throw HttpError.conflict('Already decided');
+  if (actor.role === ROLES.BRANCH_MANAGER) assertBranchAccess(actor, reqRow.branchId);
+
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.stockAdjustmentRequest.updateMany({
+      where: { id, status: 'PENDING' },
+      data: {
+        status: data.decision,
+        decidedById: actor.sub,
+        decidedAt: new Date(),
+        decisionNote: data.note ?? null,
+      },
+    });
+    if (!count) throw HttpError.conflict('Already decided');
+
+    let balanceAfter: number | null = null;
+    if (data.decision === 'APPROVED') {
+      const m = await applyMovement(tx, {
+        partId: reqRow.partId,
+        branchId: reqRow.branchId,
+        type: 'ADJUSTMENT',
+        quantity: reqRow.quantity,
+        note: `[${reqRow.reason}] ${reqRow.note}${data.note ? ` — ${data.note}` : ''}`,
+        actorId: actor.sub,
+      });
+      balanceAfter = m.balanceAfter;
+    }
+
+    await recordAudit(
+      {
+        actorId: actor.sub,
+        action: data.decision === 'APPROVED' ? 'stock.adjustment_approved' : 'stock.adjustment_rejected',
+        entityType: 'part',
+        entityId: reqRow.partId,
+        branchId: reqRow.branchId,
+        metadata: { code: reqRow.part.code, quantity: reqRow.quantity, reason: reqRow.reason, balanceAfter },
+        ip: actor.ip,
+      },
+      tx,
+    );
+    return { status: data.decision, balanceAfter };
+  });
+}
+
+// ─── Branch Storekeeper Dashboard ───────────────────────────────────────────
+
+export async function branchDashboard(branchIdParam: string | undefined, actor: Actor): Promise<BranchStoreDashboardDto> {
+  const branchId = viewBranch(actor, branchIdParam);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const [parts, stocks, pendingTransfers, todayReceivedMovements, todayIssuedMovements, pendingSpares, recentTransfers] = await Promise.all([
+    prisma.part.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        color: true,
+        reorderLevel: true,
+        costPrice: true,
+        branchSalePrice: true,
+        sellingPrice: true,
+        brand: { select: { name: true } },
+        deviceModel: { select: { name: true } },
+      },
+      orderBy: { code: 'asc' },
+    }),
+    prisma.partStock.findMany({ where: { branchId }, select: { partId: true, quantity: true } }),
+    prisma.stockTransfer.count({ where: { toBranchId: branchId, status: { in: ['SENT', 'PARTIALLY_RECEIVED'] } } }),
+    prisma.stockMovement.aggregate({
+      where: { branchId, type: { in: ['TRANSFER_IN', 'RECEIPT'] }, createdAt: { gte: startOfToday } },
+      _sum: { quantity: true },
+    }),
+    prisma.stockMovement.aggregate({
+      where: { branchId, type: 'ISSUE', createdAt: { gte: startOfToday } },
+      _sum: { quantity: true },
+    }),
+    prisma.job.count({ where: { currentBranchId: branchId, status: 'SPARE_PENDING' } }),
+    prisma.stockTransfer.findMany({
+      where: { toBranchId: branchId },
+      select: {
+        id: true,
+        quantity: true,
+        status: true,
+        sentAt: true,
+        requestedAt: true,
+        part: { select: { code: true, name: true } },
+        supply: { select: { challanNumber: true } },
+      },
+      orderBy: { sentAt: 'desc' },
+      take: 8,
+    }),
+  ]);
+
+  const stockMap = new Map(stocks.map((s) => [s.partId, s.quantity]));
+  let totalAvailableStock = 0;
+  let stockValue = 0;
+  let lowStockAlert = 0;
+  let outOfStock = 0;
+
+  const inventoryPreview = parts.slice(0, 20).map((p) => {
+    const qty = stockMap.get(p.id) ?? 0;
+    const status: 'In Stock' | 'Low Stock' | 'Out of Stock' = qty <= 0 ? 'Out of Stock' : qty <= p.reorderLevel ? 'Low Stock' : 'In Stock';
+    return {
+      partId: p.id,
+      code: p.code,
+      brand: p.brand?.name ?? null,
+      model: p.deviceModel?.name ?? null,
+      partName: p.name,
+      color: p.color,
+      availableQty: qty,
+      status,
+    };
+  });
+
+  for (const p of parts) {
+    const qty = stockMap.get(p.id) ?? 0;
+    totalAvailableStock += qty;
+    const rate = p.branchSalePrice?.toNumber() ?? p.costPrice?.toNumber() ?? p.sellingPrice.toNumber();
+    stockValue += qty * rate;
+    if (qty <= 0) outOfStock += 1;
+    else if (qty <= p.reorderLevel) lowStockAlert += 1;
+  }
+
+  return {
+    totalAvailableStock,
+    stockValue: Math.round(stockValue),
+    pendingReceiving: pendingTransfers,
+    todayReceived: todayReceivedMovements._sum.quantity ?? 0,
+    lowStockAlert,
+    outOfStock,
+    todayConsumption: Math.abs(todayIssuedMovements._sum.quantity ?? 0),
+    pendingSpareParts: pendingSpares,
+    recentReceiving: recentTransfers.map((t) => ({
+      id: t.id,
+      transferNo: t.supply?.challanNumber ?? `TR-${t.id.slice(0, 6).toUpperCase()}`,
+      dispatchDate: (t.sentAt ?? t.requestedAt ?? new Date()).toISOString().slice(0, 10),
+      product: t.part.name,
+      partCode: t.part.code,
+      quantity: t.quantity,
+      status: t.status,
+    })),
+    inventoryPreview,
+  };
 }
 
 /** Withdraw a request that has not been issued (requesting engineer or store). */

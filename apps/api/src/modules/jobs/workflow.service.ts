@@ -24,6 +24,8 @@ import { assertBranchAccess } from '../../lib/access.ts';
 import { createPhotoRows, loadForAccess, preparePhotos, withStoredPhotos } from './jobs.service.ts';
 import { recordStatus } from './history.ts';
 import { currentLines, writeLines, type CostLine } from './costing.service.ts';
+import { autoCreateJobPo } from '../inventory/spare-notify.ts';
+import { publicJobNumber } from './job-number.ts';
 
 /**
  * Job workflow after assignment:
@@ -400,6 +402,16 @@ export async function spareHold(id: string, { part, partId, note }: SpareHoldDat
         },
       });
     }
+    const jobRow = await tx.job.findUnique({ where: { id }, select: { jobNumber: true } });
+    await autoCreateJobPo(tx, {
+      jobId: id,
+      jobNumber: jobRow ? publicJobNumber(jobRow.jobNumber) : id.slice(0, 8),
+      branchId: access.currentBranchId,
+      actorId: actor.sub,
+      partId: catalogPart?.id ?? null,
+      spareText: part,
+      quantity: 1,
+    });
     await recordAudit(
       {
         actorId: actor.sub,
@@ -430,7 +442,7 @@ export async function spareReceived(id: string, note: string | null | undefined,
   });
   const resume: JobStatus = 'IN_REPAIR';
   await prisma.$transaction(async (tx) => {
-    await moveFrom(tx, id, 'SPARE_PENDING', { status: resume, statusBeforeHold: null }, { actor, remark: `Spare received${note ? `: ${note}` : ''}` });
+    await moveFrom(tx, id, 'SPARE_PENDING', { status: resume, statusBeforeHold: null, spareAvailableAt: null, spareAvailableNote: null }, { actor, remark: `Spare received${note ? `: ${note}` : ''}` });
     await recordAudit(
       {
         actorId: actor.sub,

@@ -14,7 +14,16 @@ export const partCode = z
 
 // ─── Parts master ───────────────────────────────────────────────────────────
 
-export const partCreateSchema = z.object({
+/** Categories / part names where color selection is compulsory. */
+export const COLOR_REQUIRED_CATEGORIES = ['combo', 'panel', 'full housing'] as const;
+
+export function isColorRequiredPart(category?: string | null, name?: string | null): boolean {
+  const cat = (category ?? '').trim().toLowerCase();
+  const nm = (name ?? '').trim().toLowerCase();
+  return COLOR_REQUIRED_CATEGORIES.some((c) => cat.includes(c) || nm.includes(c));
+}
+
+const partBaseSchema = z.object({
   branchId: z.uuid().nullish(),
   code: partCode,
   name: z.string().trim().min(2, 'Enter part name').max(150),
@@ -24,10 +33,21 @@ export const partCreateSchema = z.object({
   brandId: z.uuid().nullish(),
   deviceModelId: z.uuid().nullish(),
   sellingPrice: priceAmount,
+  branchSalePrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   costPrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   reorderLevel: z.coerce.number().int().min(0).max(100_000).default(1),
 });
-export const partUpdateSchema = partCreateSchema.partial().extend({ isActive: z.boolean().optional() });
+
+export const partCreateSchema = partBaseSchema.superRefine((data, ctx) => {
+  if (isColorRequiredPart(data.category, data.name) && !data.color?.trim()) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['color'],
+      message: 'Color is compulsory for Combo, Panel, and Full Housing',
+    });
+  }
+});
+export const partUpdateSchema = partBaseSchema.partial().extend({ isActive: z.boolean().optional() });
 export const partListQuerySchema = listQuerySchema.extend({
   branchId: z.uuid().optional(),
   scope: z.enum(['effective', 'branch', 'global']).default('effective'),
@@ -51,6 +71,7 @@ export type PartDto = {
   brand: { id: string; name: string } | null;
   model: { id: string; name: string } | null;
   sellingPrice: number;
+  branchSalePrice: number | null;
   costPrice: number | null;
   reorderLevel: number;
   isActive: boolean;
@@ -73,7 +94,20 @@ export const stockListQuerySchema = listQuerySchema.extend({
 export type StockListQuery = z.output<typeof stockListQuerySchema>;
 
 export type StockRowDto = {
-  part: { id: string; code: string; name: string; reorderLevel: number; sellingPrice: number };
+  part: {
+    id: string;
+    code: string;
+    name: string;
+    category: string | null;
+    subcategory: string | null;
+    color: string | null;
+    brand: string | null;
+    model: string | null;
+    reorderLevel: number;
+    sellingPrice: number;
+    branchSalePrice: number | null;
+    costPrice: number | null;
+  };
   quantity: number;
   low: boolean;
 };
@@ -231,17 +265,149 @@ export type StockTransferListQuery = z.output<typeof stockTransferListQuerySchem
 
 export type StockTransferDto = {
   id: string;
-  part: { id: string; code: string; name: string; category: string | null; color: string | null; costPrice: number | null; sellingPrice: number };
+  part: { id: string; code: string; name: string; category: string | null; subcategory: string | null; color: string | null; brand: string | null; model: string | null; costPrice: number | null; branchSalePrice: number | null; sellingPrice: number };
   from: { id: string; code: string; name: string };
   to: { id: string; code: string; name: string };
   quantity: number;
-  status: 'SENT' | 'RECEIVED' | 'CANCELLED';
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'SENT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
   note: string | null;
-  sentBy: string;
-  sentAt: string;
+  requestedBy: string | null;
+  requestedAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  sentBy: string | null;
+  sentAt: string | null;
   receivedBy: string | null;
   receivedAt: string | null;
   /** Counted quantity when it differs from `quantity`. */
   receivedQuantity: number | null;
   discrepancyNote: string | null;
+  shortageResolved: boolean;
+  shortageNote: string | null;
+};
+
+// ─── Branch-to-Branch Stock Transfer Requests ───────────────────────────────
+
+export const stockTransferRequestSchema = z.object({
+  fromBranchId: z.uuid('Select the source branch'),
+  toBranchId: z.uuid().nullish(),
+  partId: z.uuid('Select a part'),
+  quantity: z.coerce.number('Enter quantity').int('Whole number').min(1, 'At least 1').max(100_000),
+  note: optionalText(300),
+});
+export type StockTransferRequestData = z.output<typeof stockTransferRequestSchema>;
+
+// ─── Stock Adjustment Requests (Approval workflow) ──────────────────────────
+
+export const ADJUSTMENT_REASONS = ['DAMAGED', 'MISSING', 'MISMATCH', 'INCORRECT_ENTRY', 'OTHER'] as const;
+export type AdjustmentReason = (typeof ADJUSTMENT_REASONS)[number];
+export const ADJUSTMENT_REASON_LABELS: Record<AdjustmentReason, string> = {
+  DAMAGED: 'Damaged product',
+  MISSING: 'Missing product',
+  MISMATCH: 'Physical stock mismatch',
+  INCORRECT_ENTRY: 'Incorrect stock entry',
+  OTHER: 'Other',
+};
+
+export const stockAdjustmentRequestSchema = z.object({
+  branchId: z.uuid().nullish(),
+  partId: z.uuid('Select a part'),
+  quantity: z.coerce
+    .number('Enter quantity')
+    .int('Whole number')
+    .min(-100_000)
+    .max(100_000)
+    .refine((v) => v !== 0, 'Cannot be zero'),
+  reason: z.enum(ADJUSTMENT_REASONS).default('MISMATCH'),
+  note: z.string().trim().min(3, 'Enter a reason').max(300),
+});
+export type StockAdjustmentRequestData = z.output<typeof stockAdjustmentRequestSchema>;
+
+export const stockAdjustmentDecisionSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  note: optionalText(300),
+});
+export type StockAdjustmentDecisionData = z.output<typeof stockAdjustmentDecisionSchema>;
+
+export type StockAdjustmentRequestDto = {
+  id: string;
+  branch: { id: string; code: string; name: string };
+  part: { id: string; code: string; name: string; color: string | null };
+  quantity: number;
+  reason: AdjustmentReason;
+  note: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requestedBy: string;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+};
+
+// ─── Suppliers & Main Store Purchase Bills ──────────────────────────────────
+
+export const supplierCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Enter supplier name').max(150),
+  phone: optionalText(30),
+  email: optionalText(120),
+  gstin: optionalText(30),
+  address: optionalText(300),
+});
+export const supplierUpdateSchema = supplierCreateSchema.partial().extend({ isActive: z.boolean().optional() });
+export type SupplierCreateData = z.output<typeof supplierCreateSchema>;
+export type SupplierUpdateData = z.output<typeof supplierUpdateSchema>;
+
+export type SupplierDto = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  gstin: string | null;
+  address: string | null;
+  isActive: boolean;
+};
+
+export const purchaseBillItemSchema = z.object({
+  partId: z.uuid('Select a part'),
+  quantity: z.coerce.number('Enter quantity').int('Whole number').min(1, 'At least 1').max(100_000),
+  purchaseRate: priceAmount,
+  branchSaleRate: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
+  customerRate: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
+});
+
+export const purchaseBillCreateSchema = z.object({
+  supplierId: z.uuid('Select a supplier'),
+  billNumber: z.string().trim().min(1, 'Enter bill number').max(60),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  note: optionalText(300),
+  items: z.array(purchaseBillItemSchema).min(1, 'Add at least one item').max(200),
+});
+export type PurchaseBillCreateData = z.output<typeof purchaseBillCreateSchema>;
+
+export type PurchaseBillItemDto = {
+  id: string;
+  partId: string;
+  partCode: string;
+  partName: string;
+  brand: string | null;
+  model: string | null;
+  color: string | null;
+  quantity: number;
+  purchaseRate: number;
+  branchSaleRate: number | null;
+  customerRate: number | null;
+  lineTotal: number;
+};
+
+export type PurchaseBillDto = {
+  id: string;
+  billNumber: string;
+  supplier: { id: string; name: string };
+  branch: { id: string; code: string; name: string };
+  purchaseDate: string;
+  totalAmount: number;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  items: PurchaseBillItemDto[];
 };

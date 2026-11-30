@@ -6,7 +6,9 @@ const STYLES: Record<PoStage, string> = {
   ACCEPTED: 'bg-sky-50 text-sky-700',
   PART_SUPPLIED: 'bg-violet-50 text-violet-700',
   IN_TRANSIT: 'bg-indigo-50 text-indigo-700',
+  PARTIALLY_RECEIVED: 'bg-orange-100 text-orange-800',
   COMPLETED: 'bg-emerald-50 text-emerald-700',
+  UNAVAILABLE: 'bg-rose-100 text-rose-800',
   REJECTED: 'bg-red-50 text-red-700',
   CLOSED: 'bg-slate-200 text-slate-700',
 };

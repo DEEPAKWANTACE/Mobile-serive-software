@@ -26,8 +26,9 @@ export function PartsPage() {
   const list = useListState({});
   const { user } = useAuth();
   const [scopeBranch, setScopeBranch] = useState('');
+  const isGlobalEditor = user?.role === ROLES.SUPER_ADMIN || user?.role === ROLES.CENTRAL_STOREKEEPER;
   // Branch staff see the Super Admin defaults (read-only) together with their own branch's rows.
-  const scope = user?.role === ROLES.SUPER_ADMIN ? scopeParams(scopeBranch) : { scope: 'effective' };
+  const scope = isGlobalEditor ? scopeParams(scopeBranch) : { scope: 'effective' };
   const readOnlyRow = (r: { isGlobal: boolean }) => user?.role !== ROLES.SUPER_ADMIN && r.isGlobal;
   const { data, isLoading } = useList<PartDto>('parts', { ...list.params, ...scope });
   const [editing, setEditing] = useState<PartDto | 'new' | null>(null);
@@ -37,8 +38,9 @@ export function PartsPage() {
     { header: 'Part', cell: (p) => <span className="font-medium">{p.name}</span> },
     { header: 'Category', cell: (p) => p.category ? `${p.category}${p.subcategory ? ` › ${p.subcategory}` : ''}${p.color ? ` · ${p.color}` : ''}` : (p.color ?? '—') },
     { header: 'For', cell: (p) => (p.model ? `${p.brand?.name ?? ''} ${p.model.name}` : (p.brand?.name ?? 'Any')) },
-    { header: 'Selling', cell: (p) => formatCurrency(p.sellingPrice) },
-    { header: 'Cost', cell: (p) => (p.costPrice !== null ? formatCurrency(p.costPrice) : '—') },
+    { header: 'Customer Rate', cell: (p) => formatCurrency(p.sellingPrice) },
+    { header: 'Branch Rate', cell: (p) => (p.branchSalePrice !== null ? formatCurrency(p.branchSalePrice) : '—') },
+    { header: 'Purchase Rate', cell: (p) => (p.costPrice !== null ? formatCurrency(p.costPrice) : '—') },
     { header: 'Reorder at', cell: (p) => p.reorderLevel },
     { header: 'Status', cell: (p) => <StatusBadge active={p.isActive} /> },
     {
@@ -91,6 +93,7 @@ function PartForm({ part, branchId: scopeBranch, scope, onDone }: { part?: PartD
       brandId: part?.brand?.id ?? null,
       deviceModelId: part?.model?.id ?? null,
       sellingPrice: part?.sellingPrice ?? ('' as unknown as number),
+      branchSalePrice: part?.branchSalePrice ?? ('' as unknown as number),
       costPrice: part?.costPrice ?? ('' as unknown as number),
       reorderLevel: part?.reorderLevel ?? 1,
     },
@@ -158,10 +161,13 @@ function PartForm({ part, branchId: scopeBranch, scope, onDone }: { part?: PartD
           ))}
         </select>
       </Field>
-      <Field label="Selling price (₹)" required error={errors.sellingPrice?.message} hint="Charged to the customer">
+      <Field label="Customer Rate (₹)" required error={errors.sellingPrice?.message} hint="Final selling rate to customer">
         <input {...register('sellingPrice')} inputMode="decimal" className={inputClass} />
       </Field>
-      <Field label="Cost price (₹)" error={errors.costPrice?.message} hint="Purchase cost, for margin">
+      <Field label="Branch Sale Rate (₹)" error={errors.branchSalePrice?.message} hint="Rate charged by Main Store to branches">
+        <input {...register('branchSalePrice')} inputMode="decimal" className={inputClass} />
+      </Field>
+      <Field label="Purchase Rate (₹)" error={errors.costPrice?.message} hint="Actual purchase cost">
         <input {...register('costPrice')} inputMode="decimal" className={inputClass} />
       </Field>
       <Field label="Low-stock alert at" error={errors.reorderLevel?.message}>

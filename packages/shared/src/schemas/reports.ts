@@ -167,3 +167,141 @@ export type DashboardSummaryDto = {
   period: { from: string | null; to: string | null };
   engineerPending:{ engineerId: string; engineer: string; phone: string | null; pending: number }[];
 };
+
+// ─── Inventory, Consumption & Financial Reports (Storekeeper / Central / Manager) ───
+
+export const STORE_REPORT_ROLES: readonly Role[] = [
+  ROLES.SUPER_ADMIN,
+  ROLES.CENTRAL_STOREKEEPER,
+  ROLES.BRANCH_MANAGER,
+  ROLES.STOREKEEPER,
+];
+
+export const FINANCIAL_INVENTORY_REPORT_ROLES: readonly Role[] = [
+  ROLES.SUPER_ADMIN,
+  ROLES.CENTRAL_STOREKEEPER,
+  ROLES.BRANCH_MANAGER,
+];
+
+export const inventoryReportQuerySchema = z.object({
+  from: businessDate.optional(),
+  to: businessDate.optional(),
+  branchId: z.uuid().optional(),
+  brandId: z.uuid().optional(),
+  deviceModelId: z.uuid().optional(),
+  partId: z.uuid().optional(),
+  color: z.string().trim().max(50).optional(),
+  category: z.string().trim().max(100).optional(),
+  nonMovingDays: z.coerce.number().int().min(7).max(365).default(30),
+});
+export type InventoryReportQuery = z.output<typeof inventoryReportQuerySchema>;
+
+export type InventoryReportRowDto = {
+  partId: string;
+  code: string;
+  name: string;
+  brand: string | null;
+  model: string | null;
+  category: string | null;
+  subcategory: string | null;
+  color: string | null;
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+  availableQty: number;
+  receivedInPeriod: number;
+  dispatchedInPeriod: number;
+  reorderLevel: number;
+  isLow: boolean;
+  isOut: boolean;
+  purchaseRate: number;
+  branchSaleRate: number;
+  customerRate: number;
+  stockValueAtCost: number;
+  stockValueAtCustomer: number;
+};
+
+export type InventoryReportDto = {
+  summary: {
+    totalItems: number;
+    totalUnits: number;
+    totalReceived: number;
+    totalDispatched: number;
+    totalValueCost: number;
+    totalValueCustomer: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+  };
+  rows: InventoryReportRowDto[];
+};
+
+export type ConsumptionReportRowDto = {
+  partId: string;
+  code: string;
+  name: string;
+  brand: string | null;
+  model: string | null;
+  color: string | null;
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+  openingStock: number;
+  stockReceived: number;
+  totalAvailable: number;
+  quantityConsumed: number;
+  closingStock: number;
+  pendingRequirements: number;
+  estimatedNextMonthNeed: number;
+  lastConsumedAt: string | null;
+  daysSinceLastUse: number | null;
+  movementClass: 'MOVING' | 'SLOW' | 'NON_MOVING';
+};
+
+export type RedistributionSuggestionDto = {
+  partId: string;
+  code: string;
+  name: string;
+  color: string | null;
+  excessBranch: { id: string; code: string; name: string; availableQty: number; recentConsumed: number };
+  demandBranch: { id: string; code: string; name: string; availableQty: number; recentConsumed: number; pendingNeed: number };
+  suggestedQty: number;
+};
+
+export type ConsumptionReportDto = {
+  from: string;
+  to: string;
+  summary: {
+    totalOpening: number;
+    totalReceived: number;
+    totalConsumed: number;
+    totalClosing: number;
+    totalPending: number;
+    movingCount: number;
+    slowCount: number;
+    nonMovingCount: number;
+  };
+  rows: ConsumptionReportRowDto[];
+  redistribution: RedistributionSuggestionDto[];
+};
+
+export type FinancialInventoryBranchRowDto = {
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+  totalPurchaseValue: number;
+  totalStockSuppliedValue: number;
+  totalConsumedCost: number;
+  totalCustomerSellingValue: number;
+  currentInventoryValueCost: number;
+  currentInventoryValueBranchRate: number;
+  inventoryProfit: number;
+  inventoryLoss: number;
+  closingStockValue: number;
+};
+
+export type FinancialInventoryReportDto = {
+  from: string;
+  to: string;
+  summary: Omit<FinancialInventoryBranchRowDto, 'branchId' | 'branchCode' | 'branchName'>;
+  branches: FinancialInventoryBranchRowDto[];
+};

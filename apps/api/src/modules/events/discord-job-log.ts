@@ -53,7 +53,13 @@ export function startDiscordJobLog() {
         where: { id: { gt: lastId } },
         orderBy: { id: 'asc' },
         take: BATCH,
-        select: { id: true, toStatus: true, changedAt: true, job: { select: { jobNumber: true } } },
+        select: {
+          id: true,
+          toStatus: true,
+          changedAt: true,
+          job: { select: { jobNumber: true } },
+          changedBy: { select: { username: true, name: true } },
+        },
       });
       // Send in messages of up to ~1900 characters; advance only past rows that were delivered.
       let chunk: string[] = [];
@@ -65,7 +71,8 @@ export function startDiscordJobLog() {
         chunk = [];
       };
       for (const r of rows) {
-        const line = `${timeFormat.format(r.changedAt)} · ${publicJobNumber(r.job.jobNumber)} · ${JOB_STATUS_LABELS[r.toStatus]}`;
+        const who = r.changedBy ? ` · by ${r.changedBy.username}` : '';
+        const line = `${timeFormat.format(r.changedAt)} · ${publicJobNumber(r.job.jobNumber)} · ${JOB_STATUS_LABELS[r.toStatus]}${who}`;
         if (chunk.join('\n').length + line.length + 1 > MAX_MESSAGE) await flush();
         chunk.push(line);
         chunkEnd = r.id;
@@ -81,4 +88,29 @@ export function startDiscordJobLog() {
   void tick();
   setInterval(() => void tick(), POLL_MS).unref();
   logger.info('Discord job log enabled');
+}
+
+/**
+ * Post a non-status job tracking event (e.g. Deliver popup opened, Deliver failed 400)
+ * to the configured Discord job-log channel without blocking the HTTP response.
+ */
+export function postDiscordJobEvent(jobId: string, eventText: string, actorId?: string) {
+  const token = env.DISCORD_BOT_TOKEN;
+  const channelId = env.DISCORD_JOB_LOG_CHANNEL_ID;
+  if (!token || !channelId) return;
+
+  void (async () => {
+    try {
+      const [job, user] = await Promise.all([
+        prisma.job.findUnique({ where: { id: jobId }, select: { jobNumber: true } }),
+        actorId ? prisma.user.findUnique({ where: { id: actorId }, select: { username: true } }) : null,
+      ]);
+      const num = job ? publicJobNumber(job.jobNumber) : jobId.slice(0, 8);
+      const who = user ? ` · by ${user.username}` : '';
+      const line = `${timeFormat.format(new Date())} · ${num} · ${eventText}${who}`;
+      await post(token, channelId, line.slice(0, MAX_MESSAGE));
+    } catch (err) {
+      logger.warn({ err, jobId, eventText }, 'Discord job event: post failed');
+    }
+  })();
 }

@@ -39,8 +39,11 @@ import { StaffPage } from '@/features/staff/StaffPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { MyRemindersPage } from '@/features/reminders/MyRemindersPage';
 import { PurchaseOrdersPage } from '@/features/purchase/PurchaseOrdersPage';
+import { PurchaseBillsPage } from '@/features/purchase/PurchaseBillsPage';
 import { SupplyReportPage } from '@/features/purchase/SupplyReportPage';
 import { AreaStatsPage } from '@/features/reports/AreaStatsPage';
+import { InventoryReportsPage } from '@/features/reports/InventoryReportsPage';
+import { CcoInventoryPage } from '@/features/inventory/CcoInventoryPage';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -93,8 +96,15 @@ export const router = createBrowserRouter([
               { path: 'fault-categories', element: <FaultCategoriesPage /> },
               { path: 'faults', element: <FaultsPage /> },
               { path: 'pricing', element: <PricingPage /> },
-              { path: 'parts', element: <PartsPage /> },
             ],
+          },
+          {
+            element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER]} />,
+            children: [{ path: 'catalog/parts', element: <PartsPage /> }],
+          },
+          {
+            element: <RequireAuth roles={[ROLES.CCO]} />,
+            children: [{ path: 'inventory/lookup', element: <CcoInventoryPage /> }],
           },
           {
             element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS]} />,
@@ -136,6 +146,10 @@ export const router = createBrowserRouter([
             children: [{ path: 'settings/job-defaults', element: <ShopSettingsPage branchDefaultsOnly /> }],
           },
           {
+            element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER]} />,
+            children: [{ path: 'central/purchase-bills', element: <PurchaseBillsPage /> }],
+          },
+          {
             element: <RequireAuth roles={[ROLES.STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER]} />,
             children: [
               { path: 'store/purchase-orders', element: <PurchaseOrdersPage /> },
@@ -143,15 +157,14 @@ export const router = createBrowserRouter([
               { path: 'store/stock', element: <StockPage /> },
               { path: 'store/ledger', element: <StockLedgerPage /> },
               { path: 'store/transfers', element: <StockTransfersPage /> },
+              { path: 'store/reports', element: <InventoryReportsPage /> },
+              { path: 'store/categories', element: <PartCategoriesPage /> },
             ],
           },
           {
             path: 'store',
             element: <RequireAuth roles={[ROLES.STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.SUPER_ADMIN]} />,
-            children: [
-              { path: 'requests', element: <PartRequestsPage /> },
-              { path: 'categories', element: <PartCategoriesPage /> },
-            ],
+            children: [{ path: 'requests', element: <PartRequestsPage /> }],
           },
         ],
       },

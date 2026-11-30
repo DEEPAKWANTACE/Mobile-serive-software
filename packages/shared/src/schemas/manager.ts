@@ -139,6 +139,23 @@ export const poCreateSchema = z.object({ from: businessDate, to: businessDate, b
 export type PoCreateData = z.output<typeof poCreateSchema>;
 export const poListQuerySchema = z.object({ branchId: z.uuid().optional() });
 export type PoLineDto = PoRowDto;
+export type PoRemarkDto = {
+  id: string;
+  remark: string;
+  status: PoStatus | null;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type PoStatusHistoryDto = {
+  id: string;
+  fromStatus: PoStatus | null;
+  toStatus: PoStatus;
+  note: string | null;
+  changedBy: string;
+  changedAt: string;
+};
+
 export type PurchaseOrderDto = {
   id: string;
   poNumber: string;
@@ -146,16 +163,20 @@ export type PurchaseOrderDto = {
   from: string;
   to: string;
   status: PoStatus;
-  source: 'CONSUMPTION' | 'MANUAL';
+  source: 'CONSUMPTION' | 'MANUAL' | 'AUTO_JOB';
+  /** Linked repair job when auto-generated from Spare Not Available. */
+  job: { id: string; jobNumber: string; device: string } | null;
   /** Where the order stands, including supply progress. */
   stage: PoStage;
   branchId: string;
   branchName: string;
-  /** Central Store's reason for rejecting or closing short. */
+  /** Central Store's reason for rejecting, unavailable, or closing short. */
   centralNote: string | null;
   /** Per ordered part: dispatched (not cancelled), counted in by the branch, and still to be sent. */
   progress: PoProgressDto[];
   supplies: SupplyDto[];
+  remarks: PoRemarkDto[];
+  statusHistory: PoStatusHistoryDto[];
   note: string | null;
   createdBy: string;
   createdAt: string;
@@ -165,20 +186,49 @@ export type PurchaseOrderDto = {
   totalAmount: number;
 };
 
-export const PO_STATUSES = ['DRAFT', 'FORWARDED', 'ACCEPTED', 'REJECTED', 'CLOSED'] as const;
+export const PO_STATUSES = [
+  'DRAFT',
+  'FORWARDED',
+  'ACCEPTED',
+  'DISPATCHED',
+  'PARTIALLY_RECEIVED',
+  'RECEIVED',
+  'UNAVAILABLE',
+  'REJECTED',
+  'CLOSED',
+] as const;
 export type PoStatus = (typeof PO_STATUSES)[number];
+export const PO_STATUS_LABELS: Record<PoStatus, string> = {
+  DRAFT: 'Draft',
+  FORWARDED: 'Pending',
+  ACCEPTED: 'Processing',
+  DISPATCHED: 'Dispatched',
+  PARTIALLY_RECEIVED: 'Partially Received',
+  RECEIVED: 'Received',
+  UNAVAILABLE: 'Unavailable',
+  REJECTED: 'Rejected',
+  CLOSED: 'Closed',
+};
 export const PO_STAGE_LABELS = {
   DRAFT: 'Draft',
-  SENT: 'Sent to Central',
-  ACCEPTED: 'Accepted',
-  PART_SUPPLIED: 'Part supplied',
-  IN_TRANSIT: 'Supplied · in transit',
-  COMPLETED: 'Completed',
+  SENT: 'Pending',
+  ACCEPTED: 'Processing',
+  PART_SUPPLIED: 'Partially Dispatched',
+  IN_TRANSIT: 'Dispatched',
+  PARTIALLY_RECEIVED: 'Partially Received',
+  COMPLETED: 'Received',
+  UNAVAILABLE: 'Unavailable',
   REJECTED: 'Rejected',
   CLOSED: 'Closed short',
 } as const;
 export type PoStage = keyof typeof PO_STAGE_LABELS;
 export type PoProgressDto = { partId: string; ordered: number; supplied: number; received: number; pending: number };
+
+export const poRemarkSchema = z.object({
+  remark: z.string().trim().min(2, 'Enter a remark').max(500),
+  markUnavailable: z.boolean().optional(),
+});
+export type PoRemarkData = z.output<typeof poRemarkSchema>;
 
 export type SupplyLineDto = {
   transferId: string;
@@ -188,7 +238,7 @@ export type SupplyLineDto = {
   quantity: number;
   rate: number;
   amount: number;
-  status: 'SENT' | 'RECEIVED' | 'CANCELLED';
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'SENT' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
   receivedQuantity: number | null;
   discrepancyNote: string | null;
 };
@@ -246,8 +296,43 @@ export type CentralOverviewDto = {
   ordersToSupply: number;
   linesInTransit: number;
   recallsInTransit: number;
+  totalPurchaseAmount: number;
+  outOfStockCount: number;
+  branchLowStockAlerts: number;
+  totalBranches: number;
   central: { id: string; items: number; units: number; value: number; low: number };
   branches: { id: string; code: string; name: string; items: number; units: number; value: number; low: number; openOrders: number; inTransit: number }[];
+  recentPos: { id: string; poNumber: string; branchName: string; partName: string; quantity: number; date: string; stage: PoStage }[];
+};
+
+export type BranchStoreDashboardDto = {
+  totalAvailableStock: number;
+  stockValue: number;
+  pendingReceiving: number;
+  todayReceived: number;
+  lowStockAlert: number;
+  outOfStock: number;
+  todayConsumption: number;
+  pendingSpareParts: number;
+  recentReceiving: {
+    id: string;
+    transferNo: string;
+    dispatchDate: string;
+    product: string;
+    partCode: string;
+    quantity: number;
+    status: string;
+  }[];
+  inventoryPreview: {
+    partId: string;
+    code: string;
+    brand: string | null;
+    model: string | null;
+    partName: string;
+    color: string | null;
+    availableQty: number;
+    status: 'In Stock' | 'Low Stock' | 'Out of Stock';
+  }[];
 };
 
 export const managerRemarkSchema = z.object({ jobId: z.uuid(), remark: z.string().trim().min(2, 'Enter a remark').max(500) });

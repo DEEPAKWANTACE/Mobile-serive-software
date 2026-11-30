@@ -36,7 +36,7 @@ export function makeTestJob(): JobDto {
     totalAmount: 2500, paidAmount: 500, balance: 2000, statusHistory: [], assignments: [],
     location: 'BRANCH' as JobDto['location'], movements: [],
     deliveredAt: null, deliveredTo: null, deliveryNote: null, deliveredBy: null, invoice: null,
-    sparePart: null, spareRequestedAt: null, rwrReason: null, rwrNote: null, rwrAt: null,
+    sparePart: null, spareRequestedAt: null, spareAvailableAt: null, spareAvailableNote: null, rwrReason: null, rwrNote: null, rwrAt: null,
     warrantyPeriod: null, warrantyTerms: null, pendingTransfer: null, parts: [], estimateLines: [], estimateOptions: [], photos: [], repeatOf: null, repeats: [], loaner: null, cancelRequest: null,
   };
 }

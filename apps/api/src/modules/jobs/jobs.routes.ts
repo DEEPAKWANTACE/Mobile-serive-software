@@ -54,6 +54,7 @@ import { authorize } from '../../middleware/authorize.ts';
 import { multipartJson } from '../../middleware/multipart-json.ts';
 import { validate } from '../../middleware/validate.ts';
 import * as billing from '../billing/billing.controller.ts';
+import { postDiscordJobEvent } from '../events/discord-job-log.ts';
 import * as calling from '../calling/calling.service.ts';
 import { actorOf } from '../../lib/request-context.ts';
 import * as inventory from '../inventory/inventory.controller.ts';
@@ -254,8 +255,29 @@ jobRoutes.post(
 );
 
 // ─── Delivery & billing (counter) ───────────────────────────────────────────
-jobRoutes.get('/:id/bill-preview', authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema }), billing.preview);
-jobRoutes.post('/:id/deliver', authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: deliverySchema }), billing.deliver);
+function trackDeliveryDiscord(kind: 'preview' | 'deliver') {
+  return (req: Parameters<typeof actorOf>[0], res: import('express').Response, next: import('express').NextFunction) => {
+    res.on('finish', () => {
+      const id = typeof req.params?.id === 'string' ? req.params.id : '';
+      if (!id) return;
+      let actorId: string | undefined;
+      try {
+        actorId = actorOf(req).sub;
+      } catch {
+        // unauthenticated
+      }
+      if (kind === 'preview' && res.statusCode === 200) {
+        postDiscordJobEvent(id, 'Deliver popup opened', actorId);
+      } else if (kind === 'deliver' && res.statusCode >= 400) {
+        postDiscordJobEvent(id, `Deliver failed (HTTP ${res.statusCode})`, actorId);
+      }
+    });
+    next();
+  };
+}
+
+jobRoutes.get('/:id/bill-preview', trackDeliveryDiscord('preview'), authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema }), billing.preview);
+jobRoutes.post('/:id/deliver', trackDeliveryDiscord('deliver'), authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: deliverySchema }), billing.deliver);
 jobRoutes.get('/:id/invoice', authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema }), billing.invoice);
 
 // ─── Customer calls ─────────────────────────────────────────────────────────

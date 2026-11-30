@@ -4,7 +4,11 @@ import {
   manualPoSchema,
   poDecisionSchema,
   poListQuerySchema,
+  poRemarkSchema,
+  purchaseBillCreateSchema,
   ROLES,
+  supplierCreateSchema,
+  supplierUpdateSchema,
   supplyCreateSchema,
   supplyListQuerySchema,
   type SupplyListQuery,
@@ -13,6 +17,7 @@ import { actorOf } from '../../lib/request-context.ts';
 import { authorize } from '../../middleware/authorize.ts';
 import { validate } from '../../middleware/validate.ts';
 import * as service from './purchase.service.ts';
+import * as bills from './bills.service.ts';
 
 const branchSide = authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);
 const supplier = authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER);
@@ -41,6 +46,9 @@ purchaseOrderRoutes.post('/:id/close', supplier, validate({ params: idParamSchem
   await service.closeShort(req.params.id as string, req.body.reason, actorOf(req));
   res.status(204).end();
 });
+purchaseOrderRoutes.post('/:id/remarks', supplier, validate({ params: idParamSchema, body: poRemarkSchema }), async (req, res) => {
+  res.status(201).json(await service.addRemark(req.params.id as string, req.body, actorOf(req)));
+});
 
 export const centralRoutes = Router();
 centralRoutes.get('/overview', supplier, async (req, res) => {
@@ -51,4 +59,19 @@ centralRoutes.get('/supplies', everyone, validate({ query: supplyListQuerySchema
 });
 centralRoutes.post('/supplies', supplier, validate({ body: supplyCreateSchema }), async (req, res) => {
   res.status(201).json(await service.supply(req.body, actorOf(req)));
+});
+centralRoutes.get('/suppliers', supplier, async (_req, res) => {
+  res.json(await bills.listSuppliers());
+});
+centralRoutes.post('/suppliers', supplier, validate({ body: supplierCreateSchema }), async (req, res) => {
+  res.status(201).json(await bills.createSupplier(req.body));
+});
+centralRoutes.patch('/suppliers/:id', supplier, validate({ params: idParamSchema, body: supplierUpdateSchema }), async (req, res) => {
+  res.json(await bills.updateSupplier(req.params.id as string, req.body));
+});
+centralRoutes.get('/purchase-bills', supplier, async (_req, res) => {
+  res.json(await bills.listBills());
+});
+centralRoutes.post('/purchase-bills', supplier, validate({ body: purchaseBillCreateSchema }), async (req, res) => {
+  res.status(201).json(await bills.createBill(req.body, actorOf(req)));
 });

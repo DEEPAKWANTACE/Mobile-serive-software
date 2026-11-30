@@ -103,8 +103,10 @@ model Branch {
   rejectionReasons RejectionReason[]
   brands           Brand[]
   faultCategories  FaultCategory[]
-  faults           Fault[]
-  masterParts      Part[]
+  faults             Fault[]
+  masterParts        Part[]
+  purchaseBills      PurchaseBill[]
+  adjustmentRequests StockAdjustmentRequest[]
 
   @@index([cityId])
   @@map("branches")
@@ -119,8 +121,15 @@ model User {
   statusAsEngineer       JobStatusHistory[]   @relation("StatusEngineer")
   assignmentsHeld        JobAssignment[]      @relation("AssignmentEngineer")
   assignmentsMade        JobAssignment[]      @relation("AssignmentBy")
-  stockTransfersSent     StockTransfer[]      @relation("StockTransferSentBy")
-  stockTransfersReceived StockTransfer[]      @relation("StockTransferReceivedBy")
+  stockTransfersSent     StockTransfer[]          @relation("StockTransferSentBy")
+  stockTransfersReceived StockTransfer[]          @relation("StockTransferReceivedBy")
+  stockTransfersReq      StockTransfer[]          @relation("StockTransferRequestedBy")
+  stockTransfersApp      StockTransfer[]          @relation("StockTransferApprovedBy")
+  purchaseBillsCreated   PurchaseBill[]           @relation("PurchaseBillCreatedBy")
+  poRemarksCreated       PoRemark[]               @relation("PoRemarkCreatedBy")
+  poStatusChanges        PoStatusHistory[]        @relation("PoStatusChangedBy")
+  adjustmentsRequested   StockAdjustmentRequest[] @relation("AdjustmentRequestedBy")
+  adjustmentsDecided     StockAdjustmentRequest[] @relation("AdjustmentDecidedBy")
   movementsSent          JobMovement[]        @relation("MovementSentBy")
   l4Requested            L4Request[]          @relation("L4RequestedBy")
   expensesApproved       Expense[]            @relation("ExpenseApprovedBy")
@@ -495,6 +504,9 @@ model Job {
   readyAt                 DateTime?          @map("ready_at")
   sparePart               String?            @map("spare_part")
   spareRequestedAt        DateTime?          @map("spare_requested_at")
+  /// Set when branch stock is received for a SPARE_PENDING job so engineers see it highlighted.
+  spareAvailableAt        DateTime?          @map("spare_available_at")
+  spareAvailableNote      String?            @map("spare_available_note")
   /// Status to resume when the spare arrives.
   statusBeforeHold        JobStatus?         @map("status_before_hold")
   rwrReason               RwrReason?         @map("rwr_reason")
@@ -529,6 +541,7 @@ model Job {
   payments           Payment[]
   transfers          JobTransfer[]
   reminders          Reminder[]
+  purchaseOrders     PurchaseOrder[]
 
   @@index([branchId, createdAt])
   @@index([branchId, status])
@@ -891,22 +904,26 @@ model Part {
   brandId        String?         @map("brand_id") @db.Uuid
   deviceModelId  String?         @map("device_model_id") @db.Uuid
   /// Price charged to the customer.
-  sellingPrice   Decimal         @map("selling_price") @db.Decimal(10, 2)
+  sellingPrice    Decimal         @map("selling_price") @db.Decimal(10, 2)
+  /// Rate charged by Main Store to branches.
+  branchSalePrice Decimal?        @map("branch_sale_price") @db.Decimal(10, 2)
   /// Purchase cost (for margin reports).
-  costPrice      Decimal?        @map("cost_price") @db.Decimal(10, 2)
+  costPrice       Decimal?        @map("cost_price") @db.Decimal(10, 2)
   /// Highlight as low stock at or below this quantity.
   reorderLevel   Int             @default(1) @map("reorder_level")
   isActive       Boolean         @default(true) @map("is_active")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
 
-  brand         Brand?            @relation(fields: [brandId], references: [id])
-  deviceModel   DeviceModel?      @relation(fields: [deviceModelId], references: [id])
-  stocks        PartStock[]
-  movements     StockMovement[]
-  jobParts      JobPart[]
-  estimateLines JobEstimateLine[]
-  branch        Branch?           @relation(fields: [branchId], references: [id])
+  brand              Brand?                   @relation(fields: [brandId], references: [id])
+  deviceModel        DeviceModel?             @relation(fields: [deviceModelId], references: [id])
+  stocks             PartStock[]
+  movements          StockMovement[]
+  jobParts           JobPart[]
+  estimateLines      JobEstimateLine[]
+  branch             Branch?                  @relation(fields: [branchId], references: [id])
+  billItems          PurchaseBillItem[]
+  adjustmentRequests StockAdjustmentRequest[]
 
   @@unique([branchId, code])
   @@index([branchId, isActive])
@@ -1156,7 +1173,11 @@ model JobMovement {
 }
 
 enum StockTransferStatus {
+  REQUESTED // receiving branch requested stock; awaiting approval
+  APPROVED // approved by sending branch / manager; awaiting dispatch
+  REJECTED // transfer request rejected
   SENT // stock left the sending branch; in transit
+  PARTIALLY_RECEIVED // some units received, shortage pending
   RECEIVED
   CANCELLED // sender cancelled before receipt; stock returned to sender
 }
@@ -1175,19 +1196,27 @@ model StockTransfer {
   quantity         Int
   status           StockTransferStatus @default(SENT)
   note             String?
-  sentById         String              @map("sent_by_id") @db.Uuid
-  sentAt           DateTime            @default(now()) @map("sent_at")
+  requestedById    String?             @map("requested_by_id") @db.Uuid
+  requestedAt      DateTime?           @map("requested_at")
+  approvedById     String?             @map("approved_by_id") @db.Uuid
+  approvedAt       DateTime?           @map("approved_at")
+  sentById         String?             @map("sent_by_id") @db.Uuid
+  sentAt           DateTime?           @default(now()) @map("sent_at")
   receivedById     String?             @map("received_by_id") @db.Uuid
   receivedAt       DateTime?           @map("received_at")
   /// Quantity actually counted at the branch; differs from `quantity` when a discrepancy is reported.
   receivedQuantity Int?                @map("received_quantity")
   discrepancyNote  String?             @map("discrepancy_note")
+  shortageResolved Boolean             @default(false) @map("shortage_resolved")
+  shortageNote     String?             @map("shortage_note")
 
-  part       Part   @relation(fields: [partId], references: [id])
-  fromBranch Branch @relation("StockTransferFrom", fields: [fromBranchId], references: [id])
-  toBranch   Branch @relation("StockTransferTo", fields: [toBranchId], references: [id])
-  sentBy     User   @relation("StockTransferSentBy", fields: [sentById], references: [id])
-  receivedBy User?  @relation("StockTransferReceivedBy", fields: [receivedById], references: [id])
+  part        Part   @relation(fields: [partId], references: [id])
+  fromBranch  Branch @relation("StockTransferFrom", fields: [fromBranchId], references: [id])
+  toBranch    Branch @relation("StockTransferTo", fields: [toBranchId], references: [id])
+  requestedBy User?  @relation("StockTransferRequestedBy", fields: [requestedById], references: [id])
+  approvedBy  User?  @relation("StockTransferApprovedBy", fields: [approvedById], references: [id])
+  sentBy      User?  @relation("StockTransferSentBy", fields: [sentById], references: [id])
+  receivedBy  User?  @relation("StockTransferReceivedBy", fields: [receivedById], references: [id])
 
   @@index([toBranchId, status])
   @@index([fromBranchId, status])
@@ -1292,8 +1321,12 @@ model L4Request {
 
 enum PurchaseOrderStatus {
   DRAFT // created from consumption; the manager is reviewing
-  FORWARDED // sent to the Central Store
-  ACCEPTED // the Central Store is supplying it
+  FORWARDED // sent to the Central Store (Pending)
+  ACCEPTED // the Central Store is processing it (Processing)
+  DISPATCHED // dispatched by Main Store
+  PARTIALLY_RECEIVED // branch received partial qty; shortage pending
+  RECEIVED // fully received by branch
+  UNAVAILABLE // Main Store marked spare unavailable with remark
   REJECTED // the Central Store refused it (reason recorded)
   CLOSED // closed short: the rest will not be supplied
 }
@@ -1301,18 +1334,20 @@ enum PurchaseOrderStatus {
 enum PurchaseOrderSource {
   CONSUMPTION // built from parts issued to jobs
   MANUAL // parts and quantities picked by the branch
+  AUTO_JOB // automatically generated when CCO or Engineer marks Spare Not Available
 }
 
-/// Purchase order built from parts actually issued to jobs. Each consumed line is attached to at most one PO.
+/// Purchase order built from parts actually issued to jobs, manual request, or auto job spare-hold.
 model PurchaseOrder {
   source      PurchaseOrderSource @default(CONSUMPTION)
-  /// Central Store's reason for rejecting or closing short.
+  /// Central Store's reason for rejecting, unavailable, or closing short.
   centralNote String?             @map("central_note")
   decidedAt   DateTime?           @map("decided_at")
   supplies    StockSupply[]
   id          String              @id @default(uuid(7)) @db.Uuid
   poNumber    String              @unique @map("po_number")
   branchId    String              @map("branch_id") @db.Uuid
+  jobId       String?             @map("job_id") @db.Uuid
   fromDate    String              @map("from_date")
   toDate      String              @map("to_date")
   status      PurchaseOrderStatus @default(DRAFT)
@@ -1323,11 +1358,15 @@ model PurchaseOrder {
   createdAt   DateTime            @default(now()) @map("created_at")
   forwardedAt DateTime?           @map("forwarded_at")
 
-  branch    Branch    @relation(fields: [branchId], references: [id])
-  createdBy User      @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id])
-  jobParts  JobPart[]
+  branch        Branch            @relation(fields: [branchId], references: [id])
+  job           Job?              @relation(fields: [jobId], references: [id])
+  createdBy     User              @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id])
+  jobParts      JobPart[]
+  remarks       PoRemark[]
+  statusHistory PoStatusHistory[]
 
   @@index([branchId, createdAt])
+  @@index([jobId])
   @@map("purchase_orders")
 }
 
@@ -1440,4 +1479,129 @@ model PartCategory {
 
   @@index([branchId, parentId])
   @@map("part_categories")
+}
+
+// ─── Main Store Purchase Bills, PO Remarks/History & Stock Adjustments ────────
+
+model Supplier {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  phone     String?
+  email     String?
+  gstin     String?
+  address   String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  bills PurchaseBill[]
+
+  @@map("suppliers")
+}
+
+model PurchaseBill {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  billNumber   String   @map("bill_number")
+  supplierId   String   @map("supplier_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  purchaseDate String   @map("purchase_date")
+  totalAmount  Decimal  @map("total_amount") @db.Decimal(12, 2)
+  note         String?
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  supplier  Supplier           @relation(fields: [supplierId], references: [id])
+  branch    Branch             @relation(fields: [branchId], references: [id])
+  createdBy User               @relation("PurchaseBillCreatedBy", fields: [createdById], references: [id])
+  items     PurchaseBillItem[]
+
+  @@unique([supplierId, billNumber])
+  @@index([branchId, purchaseDate])
+  @@map("purchase_bills")
+}
+
+model PurchaseBillItem {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  billId         String   @map("bill_id") @db.Uuid
+  partId         String   @map("part_id") @db.Uuid
+  quantity       Int
+  purchaseRate   Decimal  @map("purchase_rate") @db.Decimal(10, 2)
+  branchSaleRate Decimal? @map("branch_sale_rate") @db.Decimal(10, 2)
+  customerRate   Decimal? @map("customer_rate") @db.Decimal(10, 2)
+  lineTotal      Decimal  @map("line_total") @db.Decimal(12, 2)
+
+  bill PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  part Part         @relation(fields: [partId], references: [id])
+
+  @@index([billId])
+  @@index([partId])
+  @@map("purchase_bill_items")
+}
+
+model PoRemark {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  purchaseOrderId String               @map("purchase_order_id") @db.Uuid
+  remark          String
+  status          PurchaseOrderStatus?
+  createdById     String               @map("created_by_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  createdBy     User          @relation("PoRemarkCreatedBy", fields: [createdById], references: [id])
+
+  @@index([purchaseOrderId, createdAt])
+  @@map("po_remarks")
+}
+
+model PoStatusHistory {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  purchaseOrderId String               @map("purchase_order_id") @db.Uuid
+  fromStatus      PurchaseOrderStatus? @map("from_status")
+  toStatus        PurchaseOrderStatus  @map("to_status")
+  note            String?
+  changedById     String               @map("changed_by_id") @db.Uuid
+  changedAt       DateTime             @default(now()) @map("changed_at")
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  changedBy     User          @relation("PoStatusChangedBy", fields: [changedById], references: [id])
+
+  @@index([purchaseOrderId, changedAt])
+  @@map("po_status_history")
+}
+
+enum AdjustmentRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum StockAdjustmentReason {
+  DAMAGED
+  MISSING
+  MISMATCH
+  INCORRECT_ENTRY
+  OTHER
+}
+
+model StockAdjustmentRequest {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  branchId      String                  @map("branch_id") @db.Uuid
+  partId        String                  @map("part_id") @db.Uuid
+  quantity      Int
+  reason        StockAdjustmentReason
+  note          String
+  status        AdjustmentRequestStatus @default(PENDING)
+  requestedById String                  @map("requested_by_id") @db.Uuid
+  requestedAt   DateTime                @default(now()) @map("requested_at")
+  decidedById   String?                 @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?               @map("decided_at")
+  decisionNote  String?                 @map("decision_note")
+
+  branch      Branch @relation(fields: [branchId], references: [id])
+  part        Part   @relation(fields: [partId], references: [id])
+  requestedBy User   @relation("AdjustmentRequestedBy", fields: [requestedById], references: [id])
+  decidedBy   User?  @relation("AdjustmentDecidedBy", fields: [decidedById], references: [id])
+
+  @@index([branchId, status])
+  @@map("stock_adjustment_requests")
 }

@@ -945,6 +945,8 @@ export type JobDto = {
   invoice: { id: string; invoiceNumber: string; total: number } | null;
   sparePart: string | null;
   spareRequestedAt: string | null;
+  spareAvailableAt: string | null;
+  spareAvailableNote: string | null;
   rwrReason: RwrReason | null;
   rwrNote: string | null;
   rwrAt: string | null;

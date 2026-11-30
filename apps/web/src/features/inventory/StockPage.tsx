@@ -1,8 +1,20 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { BranchDto, Paginated, PartLookupDto, StockRowDto } from '@msm/shared';
+import {
+  ADJUSTMENT_REASONS,
+  ADJUSTMENT_REASON_LABELS,
+  ROLES,
+  type AdjustmentReason,
+  type BranchDto,
+  type Paginated,
+  type PartLookupDto,
+  type StockAdjustmentRequestDto,
+  type StockRowDto,
+} from '@msm/shared';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { useAuth } from '@/features/auth/auth-context';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, SearchInput } from '@/components/ui/Filters';
@@ -20,6 +32,9 @@ import { SupplyDialog } from '@/features/purchase/SupplyDialog';
 type Dialog = { kind: 'receive' | 'adjust' | 'transfer' | 'recall' | 'supply'; part?: StockRowDto['part'] } | null;
 
 export function StockPage() {
+  const { user } = useAuth();
+  const isBranchStorekeeper = user?.role === ROLES.STOREKEEPER;
+  const canApproveAdjustments = user?.role === ROLES.SUPER_ADMIN || user?.role === ROLES.BRANCH_MANAGER || user?.role === ROLES.CENTRAL_STOREKEEPER;
   const { branchId, picker, needsBranch, isCentral, viewingOther, ownBranchId, branchName } = useStoreBranch();
   const [search, setSearch] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
@@ -58,11 +73,13 @@ export function StockPage() {
           )
         ) : (
           <div className="flex justify-end gap-3">
-            <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: r.part })}>
-              Stock in
-            </Button>
+            {!isBranchStorekeeper && (
+              <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: r.part })}>
+                Stock in
+              </Button>
+            )}
             <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: r.part })}>
-              Adjust
+              {isBranchStorekeeper ? 'Request Adjust' : 'Adjust'}
             </Button>
             {r.quantity > 0 && (
               <Button variant="link" onClick={() => setDialog({ kind: isCentral ? 'supply' : 'transfer', part: r.part })}>
@@ -80,7 +97,7 @@ export function StockPage() {
         title="Stock"
         description={viewingOther ? `Viewing ${branchName} — the branch manages its own stock; you can recall parts` : isCentral ? 'Spare parts in the Central Store' : 'Spare parts in this branch'}
         actions={
-          !needsBranch && !viewingOther && (
+          !needsBranch && !viewingOther && !isBranchStorekeeper && (
             <Button onClick={() => setDialog({ kind: 'receive' })}>Stock in</Button>
           )
         }
@@ -99,10 +116,11 @@ export function StockPage() {
         <>
           <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.part.id} isLoading={isLoading} emptyMessage="No parts in the master yet" />
           {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} />}
+          <AdjustmentRequestsPanel branchId={branchId} canApprove={canApproveAdjustments} />
         </>
       )}
-      <Modal open={dialog?.kind === 'receive' || dialog?.kind === 'adjust'} onClose={() => setDialog(null)} title={dialog?.kind === 'adjust' ? 'Adjust stock' : 'Stock in'} size="sm">
-        {(dialog?.kind === 'receive' || dialog?.kind === 'adjust') && <StockForm kind={dialog.kind} part={dialog.part} branchId={branchId} onDone={() => setDialog(null)} />}
+      <Modal open={dialog?.kind === 'receive' || dialog?.kind === 'adjust'} onClose={() => setDialog(null)} title={dialog?.kind === 'adjust' ? (isBranchStorekeeper ? 'Request stock adjustment' : 'Adjust stock') : 'Stock in'} size="sm">
+        {(dialog?.kind === 'receive' || dialog?.kind === 'adjust') && <StockForm kind={dialog.kind} part={dialog.part} branchId={branchId} requestOnly={isBranchStorekeeper} onDone={() => setDialog(null)} />}
       </Modal>
       <Modal open={dialog?.kind === 'recall'} onClose={() => setDialog(null)} title={`Recall from ${branchName}`} size="sm">
         {dialog?.kind === 'recall' && dialog.part && <TransferForm part={dialog.part} branchId={branchId} recallTo={ownBranchId} onDone={() => setDialog(null)} />}
@@ -117,22 +135,78 @@ export function StockPage() {
   );
 }
 
-function StockForm({ kind, part: initial, branchId, onDone }: { kind: 'receive' | 'adjust'; part?: StockRowDto['part']; branchId: string; onDone: () => void }) {
+function AdjustmentRequestsPanel({ branchId, canApprove }: { branchId: string; canApprove: boolean }) {
+  const qc = useQueryClient();
+  const reqs = useQuery({
+    queryKey: ['inventory', 'adjustment-requests', branchId],
+    queryFn: () => api.get<StockAdjustmentRequestDto[]>(`/inventory/adjustment-requests?${toQueryString({ branchId: branchId || undefined })}`),
+  });
+  const decide = useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: 'APPROVED' | 'REJECTED' }) =>
+      api.post(`/inventory/adjustment-requests/${id}/decide`, { decision }),
+    onSuccess: (_r, v) => {
+      toast.success(v.decision === 'APPROVED' ? 'Adjustment approved & stock updated' : 'Adjustment rejected');
+      void qc.invalidateQueries();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Failed'),
+  });
+  const rows = reqs.data ?? [];
+  if (rows.length === 0) return null;
+  return (
+    <Card title="Stock Adjustment Requests" subtitle="Requires authorized approval before stock is updated" className="mt-4">
+      <div className="divide-y divide-slate-100 text-xs">
+        {rows.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            <div>
+              <span className="font-mono font-semibold">{r.part.code}</span> · {r.part.name}{' '}
+              <span className={r.quantity > 0 ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-600'}>
+                ({r.quantity > 0 ? `+${r.quantity}` : r.quantity})
+              </span>
+              <span className="ml-2 text-slate-500">
+                [{ADJUSTMENT_REASON_LABELS[r.reason]}] {r.note} · by {r.requestedBy}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${r.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : r.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>
+                {r.status}
+              </span>
+              {canApprove && r.status === 'PENDING' && (
+                <>
+                  <Button size="sm" onClick={() => decide.mutate({ id: r.id, decision: 'APPROVED' })} disabled={decide.isPending}>
+                    Approve
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => decide.mutate({ id: r.id, decision: 'REJECTED' })} disabled={decide.isPending}>
+                    Reject
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function StockForm({ kind, part: initial, branchId, requestOnly, onDone }: { kind: 'receive' | 'adjust'; part?: StockRowDto['part']; branchId: string; requestOnly?: boolean; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [part, setPart] = useState<{ id: string; code: string; name: string } | null>(initial ?? null);
   const [quantity, setQuantity] = useState('');
   const [unitCost, setUnitCost] = useState('');
   const [reference, setReference] = useState('');
+  const [reason, setReason] = useState<AdjustmentReason>('MISMATCH');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: async (): Promise<{ balance?: number; status?: string }> =>
       kind === 'receive'
-        ? api.post<{ balance: number }>('/inventory/receipts', { branchId, partId: part!.id, quantity, unitCost, reference, note })
-        : api.post<{ balance: number }>('/inventory/adjustments', { branchId, partId: part!.id, quantity, note }),
+        ? api.post<{ balance?: number }>('/inventory/receipts', { branchId, partId: part!.id, quantity, unitCost, reference, note })
+        : requestOnly
+          ? api.post<{ status: string }>('/inventory/adjustment-requests', { branchId, partId: part!.id, quantity, reason, note })
+          : api.post<{ balance?: number }>('/inventory/adjustments', { branchId, partId: part!.id, quantity, note }),
     onSuccess: (r) => {
-      toast.success(`${part!.code} — stock now ${r.balance}`);
+      toast.success(requestOnly && kind === 'adjust' ? `${part!.code} — adjustment request submitted for approval` : `${part!.code} — stock now ${r.balance}`);
       void queryClient.invalidateQueries();
       onDone();
     },
@@ -179,7 +253,18 @@ function StockForm({ kind, part: initial, branchId, onDone }: { kind: 'receive' 
           </Field>
         </div>
       )}
-      <Field label={kind === 'adjust' ? 'Reason' : 'Note'} required={kind === 'adjust'} error={errors.note}>
+      {kind === 'adjust' && requestOnly && (
+        <Field label="Adjustment Reason" required>
+          <select className={inputClass} value={reason} onChange={(e) => setReason(e.target.value as AdjustmentReason)}>
+            {ADJUSTMENT_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {ADJUSTMENT_REASON_LABELS[r]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <Field label={kind === 'adjust' ? 'Details / Reason' : 'Note'} required={kind === 'adjust'} error={errors.note}>
         <input value={note} onChange={(e) => setNote(e.target.value)} className={inputClass} />
       </Field>
       <FormActions onCancel={onDone} loading={save.isPending} submitLabel={kind === 'adjust' ? 'Save adjustment' : 'Add to stock'} />

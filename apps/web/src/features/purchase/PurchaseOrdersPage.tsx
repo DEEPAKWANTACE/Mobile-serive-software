@@ -107,6 +107,19 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [supplying, setSupplying] = useState(false);
+  const [remarkOpen, setRemarkOpen] = useState(false);
+  const [remarkText, setRemarkText] = useState('');
+  const [markUnavailable, setMarkUnavailable] = useState(true);
+  const addRemark = useMutation({
+    mutationFn: () => api.post(`/purchase-orders/${po.id}/remarks`, { remark: remarkText.trim(), markUnavailable }),
+    onSuccess: () => {
+      toast.success(markUnavailable ? 'Marked Unavailable with remark' : 'Remark added');
+      setRemarkOpen(false);
+      setRemarkText('');
+      void queryClient.invalidateQueries();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Failed to save remark'),
+  });
   const act = useMutation({
     mutationFn: (v: { action: 'send' | 'accept' | 'reject' | 'close'; reason?: string }) => api.post(`/purchase-orders/${po.id}/${v.action}`, v.reason ? { reason: v.reason } : {}),
     onSuccess: (_r, v) => {
@@ -126,7 +139,7 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
   const ordered = po.progress.reduce((s, p) => s + p.ordered, 0);
   const supplied = po.progress.reduce((s, p) => s + Math.min(p.supplied, p.ordered), 0);
   const pendingLines = po.lines.filter((l) => (progress.get(l.partId)?.pending ?? 0) > 0);
-  const canSupply = isSupplier && ['SENT', 'ACCEPTED', 'PART_SUPPLIED'].includes(po.stage);
+  const canSupply = isSupplier && ['SENT', 'ACCEPTED', 'PART_SUPPLIED', 'UNAVAILABLE'].includes(po.stage);
 
   return (
     <section className="theme-panel rounded-xl bg-white p-4 ring-1 ring-slate-200">
@@ -135,7 +148,14 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono font-semibold text-brand-700">{po.poNumber}</span>
             <PoStageBadge stage={po.stage} />
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{po.source === 'MANUAL' ? 'Picked parts' : 'From consumption'}</span>
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+              {po.source === 'AUTO_JOB' ? 'Auto Job PO' : po.source === 'MANUAL' ? 'Picked parts' : 'From consumption'}
+            </span>
+            {po.job && (
+              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                Job #{po.job.jobNumber} ({po.job.device})
+              </span>
+            )}
           </div>
           <div className="mt-1 text-sm text-slate-700">
             <b>{po.branchName}</b> ({po.branchCode}) · {po.lines.length} part{po.lines.length === 1 ? '' : 's'} · {po.totalQuantity} pcs · {formatCurrency(po.totalAmount)}
@@ -152,6 +172,9 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
           {isBranch && po.stage === 'DRAFT' && <Button size="sm" loading={act.isPending} onClick={() => act.mutate({ action: 'send' })}>Send to Central Store</Button>}
           {isSupplier && po.stage === 'SENT' && <Button size="sm" variant="secondary" loading={act.isPending} onClick={() => act.mutate({ action: 'accept' })}>Accept</Button>}
           {canSupply && <Button size="sm" onClick={() => setSupplying(true)}>Supply</Button>}
+          {isSupplier && ['SENT', 'ACCEPTED', 'UNAVAILABLE'].includes(po.stage) && (
+            <Button size="sm" variant="secondary" onClick={() => setRemarkOpen(true)}>Add Remark</Button>
+          )}
           {isSupplier && (po.stage === 'SENT' || po.stage === 'ACCEPTED') && (
             <Button size="sm" variant="secondary" onClick={() => decideWithReason('reject', 'Why is this order rejected?')}>Reject</Button>
           )}
@@ -166,6 +189,18 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
 
       {open && (
         <div className="mt-3 space-y-4 border-t border-slate-100 pt-3">
+          {po.remarks && po.remarks.length > 0 && (
+            <div className="rounded-lg bg-slate-50 p-3 text-xs">
+              <div className="mb-1.5 font-semibold text-slate-700">Main Store Remarks History</div>
+              <ul className="space-y-1">
+                {po.remarks.map((rm) => (
+                  <li key={rm.id} className="text-slate-600">
+                    <span className="font-medium text-slate-800">{rm.createdBy}</span> ({formatDateTime(rm.createdAt)}): {rm.remark}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-slate-500">
@@ -232,6 +267,38 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
             onDone={() => setSupplying(false)}
           />
         )}
+      </Modal>
+      <Modal open={remarkOpen} onClose={() => setRemarkOpen(false)} title={`PO Remark — ${po.poNumber}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addRemark.mutate();
+          }}
+          className="space-y-3"
+        >
+          <Field label="Remark / Expected Availability" required>
+            <textarea
+              className={inputClass}
+              rows={3}
+              value={remarkText}
+              onChange={(e) => setRemarkText(e.target.value)}
+              placeholder="e.g. Spare part currently unavailable. Expected availability in 2-4 days."
+              required
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={markUnavailable} onChange={(e) => setMarkUnavailable(e.target.checked)} />
+            Mark PO status as Unavailable
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setRemarkOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={addRemark.isPending} disabled={remarkText.trim().length < 2}>
+              Save Remark
+            </Button>
+          </div>
+        </form>
       </Modal>
     </section>
   );

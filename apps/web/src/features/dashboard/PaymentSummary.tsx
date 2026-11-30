@@ -61,9 +61,9 @@ export function PaymentSummary({ branchId }: { branchId?: string }) {
   const { user } = useAuth();
   const anyPeriod = user?.role === ROLES.SUPER_ADMIN || user?.role === ROLES.BRANCH_MANAGER;
   const all = presets();
-  const twoDays = all[0]!;
-  const [from, setFrom] = useState(twoDays.from);
-  const [to, setTo] = useState(twoDays.to);
+  const todayPreset = all.find((p) => p.key === 'today')!;
+  const [from, setFrom] = useState(todayPreset.from);
+  const [to, setTo] = useState(todayPreset.to);
   const shown = anyPeriod ? all : all.filter((p) => p.key === 'two-days' || p.key === 'today' || p.key === 'yesterday');
   const active = shown.find((p) => p.from === from && p.to === to);
   const range = from || to ? { from, to } : {};

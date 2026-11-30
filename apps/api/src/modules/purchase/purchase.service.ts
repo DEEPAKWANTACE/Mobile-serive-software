@@ -4,6 +4,7 @@ import {
   type CentralOverviewDto,
   type ManualPoData,
   type PoProgressDto,
+  type PoRemarkData,
   type PoRowDto,
   type PoStage,
   type PurchaseOrderDto,
@@ -114,6 +115,7 @@ export const poSelect = {
   id: true,
   poNumber: true,
   branchId: true,
+  jobId: true,
   fromDate: true,
   toDate: true,
   status: true,
@@ -124,8 +126,11 @@ export const poSelect = {
   createdAt: true,
   forwardedAt: true,
   branch: { select: { code: true, name: true } },
+  job: { select: { id: true, jobNumber: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } }, manualBrand: true, manualModel: true } },
   createdBy: { select: { name: true } },
   supplies: { select: supplySelect, orderBy: { createdAt: 'asc' } },
+  remarks: { select: { id: true, remark: true, status: true, createdAt: true, createdBy: { select: { name: true } } }, orderBy: { createdAt: 'desc' } },
+  statusHistory: { select: { id: true, fromStatus: true, toStatus: true, note: true, changedAt: true, changedBy: { select: { name: true } } }, orderBy: { changedAt: 'desc' } },
 } satisfies Prisma.PurchaseOrderSelect;
 
 type PoRecord = Prisma.PurchaseOrderGetPayload<{ select: typeof poSelect }>;
@@ -142,8 +147,10 @@ function progressOf(lines: PoRowDto[], supplies: SupplyDto[]): PoProgressDto[] {
 }
 
 function stageOf(status: PoRecord['status'], progress: PoProgressDto[]): PoStage {
-  if (status === 'DRAFT' || status === 'REJECTED' || status === 'CLOSED') return status;
+  if (status === 'DRAFT' || status === 'REJECTED' || status === 'CLOSED' || status === 'UNAVAILABLE') return status;
   if (status === 'FORWARDED') return 'SENT';
+  if (status === 'PARTIALLY_RECEIVED') return 'PARTIALLY_RECEIVED';
+  if (status === 'RECEIVED') return 'COMPLETED';
   if (progress.every((p) => p.pending === 0)) return progress.every((p) => p.received >= p.ordered) ? 'COMPLETED' : 'IN_TRANSIT';
   return progress.some((p) => p.supplied > 0) ? 'PART_SUPPLIED' : 'ACCEPTED';
 }
@@ -152,6 +159,11 @@ export function toPoDto(r: PoRecord): PurchaseOrderDto {
   const lines = r.lines as unknown as PoRowDto[];
   const supplies = r.supplies.map(toSupplyDto);
   const progress = progressOf(lines, supplies);
+  const jobDevice = r.job
+    ? r.job.manualBrand || r.job.manualModel
+      ? `${r.job.manualBrand ?? ''} ${r.job.manualModel ?? ''}`.trim()
+      : `${r.job.brand?.name ?? ''} ${r.job.deviceModel?.name ?? ''}`.trim()
+    : '';
   return {
     id: r.id,
     poNumber: r.poNumber,
@@ -162,6 +174,7 @@ export function toPoDto(r: PoRecord): PurchaseOrderDto {
     to: r.toDate,
     status: r.status,
     source: r.source,
+    job: r.job ? { id: r.job.id, jobNumber: String(r.job.jobNumber), device: jobDevice || 'Device' } : null,
     stage: stageOf(r.status, progress),
     note: r.note,
     centralNote: r.centralNote,
@@ -171,6 +184,21 @@ export function toPoDto(r: PoRecord): PurchaseOrderDto {
     lines,
     progress,
     supplies,
+    remarks: r.remarks.map((rm) => ({
+      id: rm.id,
+      remark: rm.remark,
+      status: rm.status,
+      createdBy: rm.createdBy.name,
+      createdAt: rm.createdAt.toISOString(),
+    })),
+    statusHistory: r.statusHistory.map((h) => ({
+      id: h.id,
+      fromStatus: h.fromStatus,
+      toStatus: h.toStatus,
+      note: h.note,
+      changedBy: h.changedBy.name,
+      changedAt: h.changedAt.toISOString(),
+    })),
     totalQuantity: lines.reduce((s, l) => s + l.quantity, 0),
     totalAmount: roundMoney(lines.reduce((s, l) => s + l.amount, 0)),
   };
@@ -245,9 +273,41 @@ export async function accept(id: string, actor: Actor) {
   assertSupplier(actor);
   const po = await loadPo(id);
   await prisma.$transaction(async (tx) => {
-    const { count } = await tx.purchaseOrder.updateMany({ where: { id, status: 'FORWARDED' }, data: { status: 'ACCEPTED', decidedAt: new Date() } });
-    if (!count) throw HttpError.conflict('Only a newly sent purchase order can be accepted');
+    const { count } = await tx.purchaseOrder.updateMany({ where: { id, status: { in: ['FORWARDED', 'UNAVAILABLE'] } }, data: { status: 'ACCEPTED', decidedAt: new Date() } });
+    if (!count) throw HttpError.conflict('Only a pending or unavailable purchase order can be accepted');
+    await tx.poStatusHistory.create({ data: { purchaseOrderId: id, fromStatus: po.status, toStatus: 'ACCEPTED', changedById: actor.sub } });
     await recordAudit({ actorId: actor.sub, action: 'po.accepted', entityType: 'purchase_order', entityId: id, branchId: po.branchId, metadata: { poNumber: po.poNumber }, ip: actor.ip }, tx);
+  });
+}
+
+/** Add a Main Store remark (and optionally mark PO as Unavailable with expected waiting period). */
+export async function addRemark(id: string, data: PoRemarkData, actor: Actor) {
+  assertSupplier(actor);
+  const po = await loadPo(id);
+  return prisma.$transaction(async (tx) => {
+    const nextStatus = data.markUnavailable ? 'UNAVAILABLE' : po.status;
+    if (data.markUnavailable && !['FORWARDED', 'ACCEPTED', 'UNAVAILABLE'].includes(po.status)) {
+      throw HttpError.conflict('Only pending or processing POs can be marked unavailable');
+    }
+    if (data.markUnavailable) {
+      await tx.purchaseOrder.update({ where: { id }, data: { status: 'UNAVAILABLE', centralNote: data.remark, decidedAt: new Date() } });
+      await tx.poStatusHistory.create({
+        data: { purchaseOrderId: id, fromStatus: po.status, toStatus: 'UNAVAILABLE', note: data.remark, changedById: actor.sub },
+      });
+    } else {
+      await tx.purchaseOrder.update({ where: { id }, data: { centralNote: data.remark } });
+    }
+    const created = await tx.poRemark.create({
+      data: { purchaseOrderId: id, remark: data.remark, status: nextStatus, createdById: actor.sub },
+      select: { id: true, remark: true, status: true, createdAt: true, createdBy: { select: { name: true } } },
+    });
+    return {
+      id: created.id,
+      remark: created.remark,
+      status: created.status,
+      createdBy: created.createdBy.name,
+      createdAt: created.createdAt.toISOString(),
+    };
   });
 }
 
@@ -286,11 +346,14 @@ export async function supply(data: SupplyCreateData, actor: Actor): Promise<Supp
     if (data.purchaseOrderId) {
       // Updating first locks the order row, so two dispatches cannot both fill the same pending quantity.
       const { count } = await tx.purchaseOrder.updateMany({
-        where: { id: data.purchaseOrderId, status: { in: ['FORWARDED', 'ACCEPTED'] } },
-        data: { status: 'ACCEPTED', decidedAt: new Date() },
+        where: { id: data.purchaseOrderId, status: { in: ['FORWARDED', 'ACCEPTED', 'DISPATCHED', 'PARTIALLY_RECEIVED', 'UNAVAILABLE'] } },
+        data: { status: 'DISPATCHED', decidedAt: new Date() },
       });
       if (!count) throw HttpError.conflict('This purchase order is not open for supply');
       const po = await loadPo(data.purchaseOrderId, tx);
+      await tx.poStatusHistory.create({
+        data: { purchaseOrderId: data.purchaseOrderId, fromStatus: po.status, toStatus: 'DISPATCHED', note: data.note ?? 'Stock dispatched', changedById: actor.sub },
+      });
       const pending = new Map(po.progress.map((p) => [p.partId, p.pending]));
       for (const line of data.lines) {
         const left = pending.get(line.partId);
@@ -350,12 +413,13 @@ export async function supplies(query: SupplyListQuery, actor: Actor): Promise<Su
 export async function overview(actor: Actor): Promise<CentralOverviewDto> {
   assertSupplier(actor);
   const central = await centralStore();
-  const [branches, parts, stocks, orders, transit] = await Promise.all([
+  const [branches, parts, stocks, orders, transit, billsAgg] = await Promise.all([
     prisma.branch.findMany({ where: { isActive: true, type: { not: 'CENTRAL_STORE' } }, select: { id: true, code: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.part.findMany({ where: { isActive: true }, select: { id: true, branchId: true, reorderLevel: true, costPrice: true } }),
     prisma.partStock.findMany({ where: { part: { isActive: true } }, select: { partId: true, branchId: true, quantity: true } }),
-    prisma.purchaseOrder.findMany({ where: { status: { in: ['FORWARDED', 'ACCEPTED'] } }, select: poSelect }),
+    prisma.purchaseOrder.findMany({ where: { status: { in: ['FORWARDED', 'ACCEPTED', 'DISPATCHED', 'PARTIALLY_RECEIVED', 'UNAVAILABLE'] } }, orderBy: { createdAt: 'desc' }, select: poSelect }),
     prisma.stockTransfer.findMany({ where: { status: 'SENT', OR: [{ fromBranchId: central.id }, { toBranchId: central.id }] }, select: { fromBranchId: true, toBranchId: true } }),
+    prisma.purchaseBill.aggregate({ _sum: { totalAmount: true } }),
   ]);
   const open = orders.map(toPoDto).filter((p) => p.stage !== 'COMPLETED');
   const partById = new Map(parts.map((p) => [p.id, p]));
@@ -369,17 +433,33 @@ export async function overview(actor: Actor): Promise<CentralOverviewDto> {
       low: mine.filter((s) => s.quantity <= (partById.get(s.partId)?.reorderLevel ?? 0)).length,
     };
   };
+  const centralStocks = new Map(stocks.filter((s) => s.branchId === central.id).map((s) => [s.partId, s.quantity]));
+  const outOfStockCount = parts.filter((p) => (centralStocks.get(p.id) ?? 0) <= 0).length;
+  const branchRows = branches.map((b) => ({
+    ...b,
+    ...summary(b.id),
+    openOrders: open.filter((p) => p.branchId === b.id).length,
+    inTransit: transit.filter((t) => t.toBranchId === b.id).length,
+  }));
   return {
     newOrders: open.filter((p) => p.stage === 'SENT').length,
     ordersToSupply: open.filter((p) => p.stage === 'ACCEPTED' || p.stage === 'PART_SUPPLIED').length,
     linesInTransit: transit.filter((t) => t.fromBranchId === central.id).length,
     recallsInTransit: transit.filter((t) => t.toBranchId === central.id).length,
+    totalPurchaseAmount: billsAgg._sum.totalAmount?.toNumber() ?? 0,
+    outOfStockCount,
+    branchLowStockAlerts: branchRows.reduce((s, b) => s + b.low, 0),
+    totalBranches: branches.length,
     central: { id: central.id, ...summary(central.id) },
-    branches: branches.map((b) => ({
-      ...b,
-      ...summary(b.id),
-      openOrders: open.filter((p) => p.branchId === b.id).length,
-      inTransit: transit.filter((t) => t.toBranchId === b.id).length,
+    branches: branchRows,
+    recentPos: open.slice(0, 10).map((p) => ({
+      id: p.id,
+      poNumber: p.poNumber,
+      branchName: p.branchName,
+      partName: p.lines[0] ? `${p.lines[0].product}${p.lines.length > 1 ? ` +${p.lines.length - 1}` : ''}` : '-',
+      quantity: p.totalQuantity,
+      date: p.createdAt.slice(0, 10),
+      stage: p.stage,
     })),
   };
 }

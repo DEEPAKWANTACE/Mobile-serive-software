@@ -13,13 +13,13 @@ export function catalogWhere(actor: Actor, query: CatalogListQuery): { OR?: { br
 }
 
 export function writeCatalogBranch(actor: Actor, requested?: string | null) {
-  if (actor.role === ROLES.SUPER_ADMIN) return requested ?? null;
+  if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.CENTRAL_STOREKEEPER) return requested ?? null;
   if (actor.role === ROLES.BRANCH_MANAGER && actor.branchId) return actor.branchId;
-  throw HttpError.forbidden('Only Super Admin or Branch Manager can edit this list');
+  throw HttpError.forbidden('Only Super Admin, Central Storekeeper, or Branch Manager can edit this list');
 }
 
 export function assertCatalogRow(actor: Actor, rowBranchId: string | null) {
-  if (actor.role === ROLES.SUPER_ADMIN) return;
+  if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.CENTRAL_STOREKEEPER) return;
   if (actor.role === ROLES.BRANCH_MANAGER && actor.branchId === rowBranchId && rowBranchId !== null) return;
   throw HttpError.forbidden('You can edit only your branch list');
 }

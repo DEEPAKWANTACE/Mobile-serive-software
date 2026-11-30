@@ -6,12 +6,14 @@ import { authorize } from '../../middleware/authorize.ts';
 import { validate } from '../../middleware/validate.ts';
 import * as controller from './parts.controller.ts';
 import * as categories from './categories.service.ts';
+import * as partsService from './parts.service.ts';
+import type { PartListQuery } from '@msm/shared';
 
 export const partRoutes = Router();
 
-// Everyone signed in can read the parts master (engineers enter codes); only Super Admin changes it.
+// Everyone signed in can read the parts master (engineers enter codes, CCO checks rates/stock).
 partRoutes.get('/', validate({ query: partListQuerySchema }), controller.list);
-const catWriters = authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);
+const catWriters = authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);
 partRoutes.get('/categories', validate({ query: categoryQuerySchema }), async (req, res) => {
   res.json(await categories.list(res.locals.query as CategoryQuery, actorOf(req)));
 });
@@ -31,5 +33,8 @@ partRoutes.get('/lookup', validate({ query: partLookupQuerySchema }), controller
 partRoutes.get('/in-stock', validate({ query: partStockQuerySchema }), async (req, res) => {
   res.json(await partsInStock(res.locals.query as { search?: string; branchId?: string }, actorOf(req)));
 });
-partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER), validate({ body: partCreateSchema }), controller.create);
-partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);
+partRoutes.get('/cco-stock', validate({ query: partListQuerySchema }), async (req, res) => {
+  res.json(await partsService.ccoCatalogStock(res.locals.query as PartListQuery, actorOf(req)));
+});
+partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER), validate({ body: partCreateSchema }), controller.create);
+partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);

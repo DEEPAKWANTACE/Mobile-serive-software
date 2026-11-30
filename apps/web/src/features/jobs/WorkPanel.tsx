@@ -188,9 +188,18 @@ export function WorkPanel({ job }: { job: JobDto }) {
           </div>
         )}
         {job.status === 'SPARE_PENDING' && (
-          <div className="rounded-md bg-yellow-50 p-4 ring-1 ring-yellow-200">
-            <div className="font-medium text-yellow-900">Spare not available: {job.sparePart}</div>
-            <p className="mt-1 text-sm text-yellow-800">Waiting since {job.spareRequestedAt ? formatDateTime(job.spareRequestedAt) : '—'}.</p>
+          <div className={job.spareAvailableAt ? 'rounded-md bg-emerald-50 p-4 ring-2 ring-emerald-400' : 'rounded-md bg-yellow-50 p-4 ring-1 ring-yellow-200'}>
+            {job.spareAvailableAt && (
+              <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                Spare Available in Branch Stock
+              </div>
+            )}
+            <div className={job.spareAvailableAt ? 'font-semibold text-emerald-950' : 'font-medium text-yellow-900'}>
+              {job.spareAvailableAt ? (job.spareAvailableNote ?? `Spare available: ${job.sparePart}`) : `Spare not available: ${job.sparePart}`}
+            </div>
+            <p className={job.spareAvailableAt ? 'mt-1 text-sm text-emerald-800' : 'mt-1 text-sm text-yellow-800'}>
+              Waiting since {job.spareRequestedAt ? formatDateTime(job.spareRequestedAt) : '—'}.
+            </p>
             {canMarkSpareReceived && (
               <Button size="sm" className="mt-3" onClick={() => setAction('spareReceived')}>
                 Spare received — resume work
