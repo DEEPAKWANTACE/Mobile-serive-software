@@ -46,7 +46,7 @@ export function trackAction(label: string | ((req: Request) => string), { jobIds
         } catch {
           // unauthenticated
         }
-        const ok = res.statusCode >= 200 && res.statusCode < 300;
+        const ok = res.statusCode < 400; // 304 (cached) is a success too
         const name = typeof label === 'string' ? label : label(req);
         const text = ok ? name : `${name} failed (HTTP ${res.statusCode})`;
         try {
