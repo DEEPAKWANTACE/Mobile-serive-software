@@ -159,6 +159,14 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   const loanerPhone = watch('loanerPhone');
   const loanerBrandId = watch('loanerBrandId');
   const skipDiagnosis = watch('skipDiagnosis');
+  const alreadyApproved = watch('customerAlreadyApproved');
+  // One choice instead of two checkboxes: none (engineer diagnoses), diagnosis known, or diagnosis known + approved.
+  const intakeChoice: 'none' | 'diagnosed' | 'approved' = !skipDiagnosis ? 'none' : alreadyApproved ? 'approved' : 'diagnosed';
+  const chooseIntake = (choice: 'diagnosed' | 'approved') => {
+    const next = intakeChoice === choice ? 'none' : choice; // pressing the selected button again clears it
+    setValue('skipDiagnosis', next !== 'none', { shouldValidate: true });
+    setValue('customerAlreadyApproved', next === 'approved');
+  };
   const customerType = watch('customerType');
   const phone = watch('customer.phone');
   const selectedFaults = watch('faults') ?? [];
@@ -656,17 +664,32 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
           />
         </Field>
         <div className="mt-4 rounded-lg border border-brand-200 bg-brand-50/50 p-4">
-          <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
-            <input type="checkbox" {...register('skipDiagnosis')} className="size-4 accent-brand-600" />
-            I know the diagnosis — use this estimate and skip engineer diagnosis
-          </label>
-          {skipDiagnosis && (
-            <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" {...register('customerAlreadyApproved')} className="size-4 accent-brand-600" />
-              Customer has already approved this estimate
-            </label>
-          )}
-          {skipDiagnosis && <p className="mt-2 text-xs text-slate-600">If unchecked, the job waits for the CCO to call and record the customer's decision.</p>}
+          <p className="text-sm font-medium text-slate-800">Already know the diagnosis? Skip engineer diagnosis</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {([
+              ['diagnosed', 'Diagnosis known', 'Use this estimate — job waits for customer approval'],
+              ['approved', 'Diagnosis known + customer approved', 'Use this estimate — job goes straight to repair'],
+            ] as const).map(([value, title, hint]) => {
+              const on = intakeChoice === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => chooseIntake(value)}
+                  className={`rounded-lg border px-3 py-2 text-left transition ${on ? 'border-brand-600 bg-brand-600 text-white shadow-sm' : 'border-brand-200 bg-white text-slate-800 hover:border-brand-400'}`}
+                >
+                  <span className="block text-sm font-semibold">{on ? '✓ ' : ''}{title}</span>
+                  <span className={`block text-xs ${on ? 'text-white/85' : 'text-slate-500'}`}>{hint}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-slate-600">
+            {intakeChoice === 'none'
+              ? 'Neither selected: the engineer diagnoses the phone first.'
+              : 'Tap the selected button again to send the phone for engineer diagnosis instead.'}
+          </p>
         </div>
         {needsIdProof.length > 0 && (
           <div className="mt-3 rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700">
