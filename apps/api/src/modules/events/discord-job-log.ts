@@ -94,7 +94,7 @@ export function startDiscordJobLog() {
  * Post a non-status job tracking event (e.g. Deliver popup opened, Deliver failed 400)
  * to the configured Discord job-log channel without blocking the HTTP response.
  */
-export function postDiscordJobEvent(jobId: string, eventText: string, actorId?: string) {
+export function postDiscordJobEvent(jobId: string, eventText: string, actorId?: string, knownJobNumber?: string | null) {
   const token = env.DISCORD_BOT_TOKEN;
   const channelId = env.DISCORD_JOB_LOG_CHANNEL_ID;
   if (!token || !channelId) return;
@@ -102,7 +102,7 @@ export function postDiscordJobEvent(jobId: string, eventText: string, actorId?: 
   void (async () => {
     try {
       const [job, user] = await Promise.all([
-        prisma.job.findUnique({ where: { id: jobId }, select: { jobNumber: true } }),
+        knownJobNumber ? { jobNumber: knownJobNumber } : prisma.job.findUnique({ where: { id: jobId }, select: { jobNumber: true } }),
         actorId ? prisma.user.findUnique({ where: { id: actorId }, select: { username: true } }) : null,
       ]);
       const num = job ? publicJobNumber(job.jobNumber) : jobId.slice(0, 8);
