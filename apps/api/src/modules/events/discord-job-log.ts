@@ -1,4 +1,4 @@
-import { JOB_STATUS_LABELS } from '@msm/shared';
+import { JOB_STATUS_LABELS, ROLE_LABELS, type Role } from '@msm/shared';
 import { env } from '../../config/env.ts';
 import { logger } from '../../lib/logger.ts';
 import { prisma } from '../../lib/prisma.ts';
@@ -21,6 +21,11 @@ const timeFormat = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit',
   hour12: true,
 });
+
+/** " · by username (Role)" for the Discord line, or "" when there is no actor. */
+function byLine(user: { username: string; role: Role } | null | undefined) {
+  return user ? ` · by ${user.username} (${ROLE_LABELS[user.role] ?? user.role})` : '';
+}
 
 async function post(token: string, channelId: string, content: string) {
   const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
@@ -58,7 +63,7 @@ export function startDiscordJobLog() {
           toStatus: true,
           changedAt: true,
           job: { select: { jobNumber: true } },
-          changedBy: { select: { username: true, name: true } },
+          changedBy: { select: { username: true, role: true } },
         },
       });
       // Send in messages of up to ~1900 characters; advance only past rows that were delivered.
@@ -71,7 +76,7 @@ export function startDiscordJobLog() {
         chunk = [];
       };
       for (const r of rows) {
-        const who = r.changedBy ? ` · by ${r.changedBy.username}` : '';
+        const who = byLine(r.changedBy);
         const line = `${timeFormat.format(r.changedAt)} · ${publicJobNumber(r.job.jobNumber)} · ${JOB_STATUS_LABELS[r.toStatus]}${who}`;
         if (chunk.join('\n').length + line.length + 1 > MAX_MESSAGE) await flush();
         chunk.push(line);
@@ -103,10 +108,10 @@ export function postDiscordJobEvent(jobId: string, eventText: string, actorId?: 
     try {
       const [job, user] = await Promise.all([
         knownJobNumber ? { jobNumber: knownJobNumber } : prisma.job.findUnique({ where: { id: jobId }, select: { jobNumber: true } }),
-        actorId ? prisma.user.findUnique({ where: { id: actorId }, select: { username: true } }) : null,
+        actorId ? prisma.user.findUnique({ where: { id: actorId }, select: { username: true, role: true } }) : null,
       ]);
       const num = job ? publicJobNumber(job.jobNumber) : jobId.slice(0, 8);
-      const who = user ? ` · by ${user.username}` : '';
+      const who = byLine(user);
       const line = `${timeFormat.format(new Date())} · ${num} · ${eventText}${who}`;
       await post(token, channelId, line.slice(0, MAX_MESSAGE));
     } catch (err) {
