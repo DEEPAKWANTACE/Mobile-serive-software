@@ -1,4 +1,4 @@
-import { ROLES, TRANSFERABLE_STATUSES, type TransferDto, type TransferListQuery, type TransferRequestData, type TransferResponseData } from '@msm/shared';
+import { ROLES, TRANSFERABLE_STATUSES, type JobStatus, type TransferDto, type TransferListQuery, type TransferRequestData, type TransferResponseData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
@@ -6,7 +6,17 @@ import { publicJobNumber } from './job-number.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { findBranchEngineer, jobBranchScope, loadForAccess } from './jobs.service.ts';
-import { startAssignment } from './history.ts';
+import { recordStatus, startAssignment } from './history.ts';
+
+/**
+ * Status a job takes when the receiving engineer accepts a transfer, decided by the customer's approval:
+ * approved → In repair; no approval (estimate pending or never made) → Pending diagnosis.
+ * Spare hold and the post-repair stages are left as they are.
+ */
+function statusAfterTransfer(status: JobStatus, approved: boolean): JobStatus {
+  if (status !== 'ASSIGNED' && status !== 'AWAITING_APPROVAL') return status;
+  return approved ? 'IN_REPAIR' : 'ASSIGNED';
+}
 
 /**
  * Engineer-to-engineer transfer. The sender keeps the job until the receiver accepts, so a job can never be
@@ -135,13 +145,27 @@ export async function respond(transferId: string, { decision, note }: TransferRe
     if (fresh.status !== 'PENDING') throw HttpError.conflict('This transfer request was already answered or cancelled');
 
     if (accepted) {
-      const job = await tx.job.findUniqueOrThrow({ where: { id: t.jobId }, select: { assignedEngineerId: true, status: true } });
+      const job = await tx.job.findUniqueOrThrow({ where: { id: t.jobId }, select: { assignedEngineerId: true, status: true, approvedAt: true } });
       if (job.assignedEngineerId !== t.fromEngineerId || !TRANSFERABLE_STATUSES.includes(job.status)) {
         await tx.jobTransfer.update({ where: { id: transferId }, data: { status: 'CANCELLED', respondedAt: now } });
         throw HttpError.conflict('The job has changed since this request was sent; the request was cancelled');
       }
-      await tx.job.update({ where: { id: t.jobId }, data: { assignedEngineerId: actor.sub, assignedAt: now } });
+      // The new engineer's starting point follows the customer's approval, not the transfer itself:
+      // approved → repair (approval, estimate and payments kept as they are); not approved → diagnosis.
+      const nextStatus = statusAfterTransfer(job.status, job.approvedAt !== null);
+      await tx.job.update({
+        where: { id: t.jobId },
+        data: { assignedEngineerId: actor.sub, assignedAt: now, ...(nextStatus !== job.status && { status: nextStatus }) },
+      });
       await startAssignment(tx, { jobId: t.jobId, engineerId: actor.sub, byId: t.fromEngineerId, endReason: 'TRANSFERRED', note: 'Transfer accepted' });
+      await recordStatus(tx, {
+        jobId: t.jobId,
+        from: job.status,
+        to: nextStatus,
+        actorId: actor.sub,
+        engineerId: actor.sub,
+        remark: nextStatus === 'IN_REPAIR' ? 'Transfer accepted — customer already approved, continue repair' : 'Transfer accepted — estimate not approved, diagnose again',
+      });
     }
     const row = await tx.jobTransfer.update({
       where: { id: transferId },
