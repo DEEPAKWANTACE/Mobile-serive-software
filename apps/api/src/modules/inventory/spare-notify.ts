@@ -80,8 +80,8 @@ export async function autoCreateJobPo(
     select: {
       brand: { select: { name: true } },
       deviceModel: { select: { name: true } },
-      brandName: true,
-      modelName: true,
+      manualBrand: true,
+      manualModel: true,
     },
   });
 
@@ -110,8 +110,8 @@ export async function autoCreateJobPo(
       product: part?.name ?? params.spareText ?? 'Spare Part',
       category: part?.category ?? null,
       subcategory: part?.subcategory ?? null,
-      brand: part?.brand?.name ?? job?.brand?.name ?? job?.brandName ?? null,
-      model: part?.deviceModel?.name ?? job?.deviceModel?.name ?? job?.modelName ?? null,
+      brand: part?.brand?.name ?? job?.brand?.name ?? job?.manualBrand ?? null,
+      model: part?.deviceModel?.name ?? job?.deviceModel?.name ?? job?.manualModel ?? null,
       color: part?.color ?? null,
       quantity: qty,
       unitCost,
@@ -124,8 +124,8 @@ export async function autoCreateJobPo(
       product: params.spareText?.trim() || 'Requested Spare Part',
       category: null,
       subcategory: null,
-      brand: job?.brand?.name ?? job?.brandName ?? null,
-      model: job?.deviceModel?.name ?? job?.modelName ?? null,
+      brand: job?.brand?.name ?? job?.manualBrand ?? null,
+      model: job?.deviceModel?.name ?? job?.manualModel ?? null,
       color: null,
       quantity: qty,
       unitCost: 0,
