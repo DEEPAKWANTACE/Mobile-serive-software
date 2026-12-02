@@ -375,13 +375,23 @@ export const purchaseBillItemSchema = z.object({
   customerRate: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
 });
 
-export const purchaseBillCreateSchema = z.object({
-  supplierId: z.uuid('Select a supplier'),
-  billNumber: z.string().trim().min(1, 'Enter bill number').max(60),
-  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
-  note: optionalText(300),
-  items: z.array(purchaseBillItemSchema).min(1, 'Add at least one item').max(200),
-});
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+export const purchaseBillCreateSchema = z
+  .object({
+    /** Pick an existing party, or type a new name in `partyName` (a new party is created). */
+    supplierId: z.preprocess((v) => (v === '' ? undefined : v), z.uuid('Select a party').optional()),
+    partyName: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().min(2, 'Enter party name').max(150).optional()),
+    billNumber: z.string().trim().min(1, 'Enter invoice number').max(60),
+    /** Supplier invoice date. */
+    purchaseDate: isoDate,
+    /** Date entered in the system (defaults to today). */
+    entryDate: isoDate.optional(),
+    discountPercent: z.coerce.number('Enter discount').min(0, 'Min 0').max(100, 'Max 100').default(0),
+    note: optionalText(300),
+    items: z.array(purchaseBillItemSchema).min(1, 'Add at least one item').max(200),
+  })
+  .refine((v) => !!v.supplierId || !!v.partyName, { message: 'Select or enter a party', path: ['partyName'] });
 export type PurchaseBillCreateData = z.output<typeof purchaseBillCreateSchema>;
 
 export type PurchaseBillItemDto = {
@@ -405,6 +415,10 @@ export type PurchaseBillDto = {
   supplier: { id: string; name: string };
   branch: { id: string; code: string; name: string };
   purchaseDate: string;
+  entryDate: string;
+  subtotal: number;
+  discountPercent: number;
+  discountAmount: number;
   totalAmount: number;
   note: string | null;
   createdBy: string;

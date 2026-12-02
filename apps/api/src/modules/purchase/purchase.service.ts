@@ -4,6 +4,7 @@ import {
   type CentralOverviewDto,
   type ManualPoData,
   type PoProgressDto,
+  type PoPartSearchRowDto,
   type PoRemarkData,
   type PoRowDto,
   type PoStage,
@@ -228,13 +229,14 @@ export async function createManual(data: ManualPoData, actor: Actor) {
   if (!branch || branch.type === 'CENTRAL_STORE') throw HttpError.badRequest('Invalid request', { branchId: ['Select a branch store'] });
   const parts = await prisma.part.findMany({
     where: { id: { in: data.lines.map((l) => l.partId) }, isActive: true, OR: [{ branchId: null }, { branchId }] },
-    select: { id: true, code: true, name: true, category: true, subcategory: true, color: true, costPrice: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+    select: { id: true, code: true, name: true, category: true, subcategory: true, color: true, costPrice: true, branchSalePrice: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
   });
   const byId = new Map(parts.map((p) => [p.id, p]));
   const lines: PoRowDto[] = data.lines.map(({ partId, quantity }) => {
     const p = byId.get(partId);
     if (!p) throw HttpError.badRequest('Invalid request', { lines: ['Select active parts of this branch'] });
-    const unitCost = p.costPrice?.toNumber() ?? 0;
+    // The warehouse charges the branch its branch rate; fall back to cost when no branch rate is set.
+    const unitCost = p.branchSalePrice?.toNumber() ?? p.costPrice?.toNumber() ?? 0;
     return {
       partId, partCode: p.code, product: p.name, category: p.category, subcategory: p.subcategory, color: p.color,
       brand: p.brand?.name ?? null, model: p.deviceModel?.name ?? null, quantity, unitCost, amount: roundMoney(quantity * unitCost),
@@ -254,6 +256,37 @@ export async function createManual(data: ManualPoData, actor: Actor) {
     await recordAudit({ actorId: actor.sub, action: data.send ? 'po.forwarded' : 'po.created', entityType: 'purchase_order', entityId: po.id, branchId, metadata: { poNumber, lines: lines.length, manual: true }, ip: actor.ip }, tx);
     return toPoDto(po);
   });
+}
+
+/** Part picker for a new order: shows the branch's stock next to what the warehouse can supply. */
+export async function searchParts(actor: Actor, search: string, requested?: string): Promise<PoPartSearchRowDto[]> {
+  const branchId = orderingBranch(actor, requested);
+  const store = await centralStore();
+  const parts = await prisma.part.findMany({
+    where: {
+      isActive: true,
+      OR: [{ branchId: null }, { branchId }],
+      AND: [{ OR: [{ code: { contains: search, mode: 'insensitive' } }, { name: { contains: search, mode: 'insensitive' } }] }],
+    },
+    orderBy: { code: 'asc' },
+    take: 10,
+    select: {
+      id: true, code: true, name: true, color: true, costPrice: true, branchSalePrice: true,
+      brand: { select: { name: true } }, deviceModel: { select: { name: true } },
+      stocks: { where: { branchId: { in: [branchId, store.id] } }, select: { branchId: true, quantity: true } },
+    },
+  });
+  return parts.map((p) => ({
+    partId: p.id,
+    code: p.code,
+    name: p.name,
+    color: p.color,
+    brand: p.brand?.name ?? null,
+    model: p.deviceModel?.name ?? null,
+    branchQty: p.stocks.find((s) => s.branchId === branchId)?.quantity ?? 0,
+    warehouseQty: p.stocks.find((s) => s.branchId === store.id)?.quantity ?? 0,
+    rate: p.branchSalePrice?.toNumber() ?? p.costPrice?.toNumber() ?? 0,
+  }));
 }
 
 export async function send(id: string, actor: Actor) {

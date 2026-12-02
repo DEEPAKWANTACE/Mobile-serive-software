@@ -8,10 +8,12 @@ import { FindJobModal } from '@/features/jobs/FindJobModal';
 import { navForRole } from './navigation';
 import { ReminderCenter } from '@/features/reminders/ReminderCenter';
 import { ThemePicker } from '@/features/theme/ThemePicker';
+import { useNewOrderAlert } from '@/features/purchase/useNewOrderAlert';
 
 export function AppLayout() {
   const { user, logout } = useAuth();
   const { data: shop } = useShopSettings();
+  const newOrders = useNewOrderAlert();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [findJobOpen, setFindJobOpen] = useState(false);
@@ -57,6 +59,9 @@ export function AppLayout() {
                 }
               >
                 {item.label}
+                {item.to === '/store/purchase-orders' && newOrders > 0 && (
+                  <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white">{newOrders}</span>
+                )}
               </NavLink>
             ))}
           </div>

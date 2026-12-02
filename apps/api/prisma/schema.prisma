@@ -1504,7 +1504,15 @@ model PurchaseBill {
   billNumber   String   @map("bill_number")
   supplierId   String   @map("supplier_id") @db.Uuid
   branchId     String   @map("branch_id") @db.Uuid
+  /// Supplier invoice date.
   purchaseDate String   @map("purchase_date")
+  /// Date the bill was entered in the system.
+  entryDate    String   @default("") @map("entry_date")
+  /// Sum of line totals before discount.
+  subtotal        Decimal @default(0) @map("subtotal") @db.Decimal(12, 2)
+  discountPercent Decimal @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  discountAmount  Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  /// Payable amount = subtotal - discount.
   totalAmount  Decimal  @map("total_amount") @db.Decimal(12, 2)
   note         String?
   createdById  String   @map("created_by_id") @db.Uuid

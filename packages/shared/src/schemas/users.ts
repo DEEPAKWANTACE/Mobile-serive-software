@@ -24,7 +24,7 @@ const userFields = {
 };
 
 const branchRequired = (v: { role?: Role; branchId?: string | null }) =>
-  v.role === undefined || v.role === ROLES.SUPER_ADMIN || !!v.branchId;
+  v.role === undefined || v.role === ROLES.SUPER_ADMIN || v.role === ROLES.CENTRAL_STOREKEEPER || !!v.branchId;
 const branchRule = { message: 'Select a branch', path: ['branchId'] };
 
 export const userCreateSchema = z.object({ ...userFields, password }).refine(branchRequired, branchRule);

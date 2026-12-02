@@ -10,6 +10,7 @@ import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { applyMovement } from '../inventory/stock.ts';
+import { businessToday } from '../../lib/business-date.ts';
 
 async function resolveCentralBranchId(actor: Actor): Promise<string> {
   if (actor.branchId) return actor.branchId;
@@ -44,6 +45,10 @@ const billSelect = {
   id: true,
   billNumber: true,
   purchaseDate: true,
+  entryDate: true,
+  subtotal: true,
+  discountPercent: true,
+  discountAmount: true,
   totalAmount: true,
   note: true,
   createdAt: true,
@@ -72,18 +77,19 @@ const billSelect = {
   },
 } as const;
 
-export async function listBills(): Promise<PurchaseBillDto[]> {
-  const rows = await prisma.purchaseBill.findMany({
-    select: billSelect,
-    orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
-    take: 200,
-  });
-  return rows.map((b) => ({
+type BillRow = Awaited<ReturnType<typeof prisma.purchaseBill.findMany<{ select: typeof billSelect }>>>[number];
+
+function toDto(b: BillRow): PurchaseBillDto {
+  return {
     id: b.id,
     billNumber: b.billNumber,
     supplier: b.supplier,
     branch: b.branch,
     purchaseDate: b.purchaseDate,
+    entryDate: b.entryDate || b.purchaseDate,
+    subtotal: b.subtotal.toNumber(),
+    discountPercent: b.discountPercent.toNumber(),
+    discountAmount: b.discountAmount.toNumber(),
     totalAmount: b.totalAmount.toNumber(),
     note: b.note,
     createdBy: b.createdBy.name,
@@ -102,19 +108,47 @@ export async function listBills(): Promise<PurchaseBillDto[]> {
       customerRate: i.customerRate?.toNumber() ?? null,
       lineTotal: i.lineTotal.toNumber(),
     })),
-  }));
+  };
 }
+
+export async function listBills(): Promise<PurchaseBillDto[]> {
+  const rows = await prisma.purchaseBill.findMany({
+    select: billSelect,
+    orderBy: [{ purchaseDate: 'desc' }, { createdAt: 'desc' }],
+    take: 200,
+  });
+  return rows.map(toDto);
+}
+
+/** The party picked from the list, or one found / created by the typed name. */
+async function resolveParty(data: PurchaseBillCreateData) {
+  if (data.supplierId) {
+    const picked = await prisma.supplier.findUnique({ where: { id: data.supplierId }, select: { id: true, name: true, isActive: true } });
+    if (!picked?.isActive) throw HttpError.badRequest('Select an active party');
+    return picked;
+  }
+  const name = data.partyName!;
+  const existing = await prisma.supplier.findFirst({ where: { name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true, isActive: true } });
+  if (existing) {
+    if (!existing.isActive) throw HttpError.badRequest('This party is inactive');
+    return existing;
+  }
+  return prisma.supplier.create({ data: { name }, select: { id: true, name: true, isActive: true } });
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function createBill(data: PurchaseBillCreateData, actor: Actor): Promise<PurchaseBillDto> {
   const branchId = await resolveCentralBranchId(actor);
-  const supplier = await prisma.supplier.findUnique({ where: { id: data.supplierId }, select: { id: true, name: true, isActive: true } });
-  if (!supplier?.isActive) throw HttpError.badRequest('Select an active supplier');
+  const supplier = await resolveParty(data);
 
   const partIds = [...new Set(data.items.map((i) => i.partId))];
   const parts = await prisma.part.findMany({ where: { id: { in: partIds }, isActive: true }, select: { id: true, code: true } });
   if (parts.length !== partIds.length) throw HttpError.badRequest('One or more selected parts are invalid or inactive');
 
-  const totalAmount = data.items.reduce((sum, i) => sum + i.quantity * i.purchaseRate, 0);
+  const subtotal = round2(data.items.reduce((sum, i) => sum + i.quantity * i.purchaseRate, 0));
+  const discountAmount = round2((subtotal * data.discountPercent) / 100);
+  const totalAmount = round2(subtotal - discountAmount);
 
   const created = await prisma.$transaction(async (tx) => {
     const bill = await tx.purchaseBill.create({
@@ -123,6 +157,10 @@ export async function createBill(data: PurchaseBillCreateData, actor: Actor): Pr
         supplierId: supplier.id,
         branchId,
         purchaseDate: data.purchaseDate,
+        entryDate: data.entryDate ?? businessToday(),
+        subtotal,
+        discountPercent: data.discountPercent,
+        discountAmount,
         totalAmount,
         note: data.note ?? null,
         createdById: actor.sub,
@@ -133,7 +171,7 @@ export async function createBill(data: PurchaseBillCreateData, actor: Actor): Pr
             purchaseRate: i.purchaseRate,
             branchSaleRate: i.branchSaleRate ?? null,
             customerRate: i.customerRate ?? null,
-            lineTotal: Math.round(i.quantity * i.purchaseRate * 100) / 100,
+            lineTotal: round2(i.quantity * i.purchaseRate),
           })),
         },
       },
@@ -155,7 +193,7 @@ export async function createBill(data: PurchaseBillCreateData, actor: Actor): Pr
         type: 'RECEIPT',
         quantity: item.quantity,
         unitCost: item.purchaseRate,
-        reference: `Bill ${data.billNumber} (${supplier.name})`,
+        reference: `Invoice ${data.billNumber} (${supplier.name})`,
         note: data.note,
         actorId: actor.sub,
       });
@@ -168,7 +206,7 @@ export async function createBill(data: PurchaseBillCreateData, actor: Actor): Pr
         entityType: 'purchase_bill',
         entityId: bill.id,
         branchId,
-        metadata: { billNumber: data.billNumber, supplier: supplier.name, totalAmount, itemCount: data.items.length },
+        metadata: { billNumber: data.billNumber, supplier: supplier.name, subtotal, discountPercent: data.discountPercent, totalAmount, itemCount: data.items.length },
         ip: actor.ip,
       },
       tx,
@@ -177,29 +215,5 @@ export async function createBill(data: PurchaseBillCreateData, actor: Actor): Pr
     return bill;
   });
 
-  return {
-    id: created.id,
-    billNumber: created.billNumber,
-    supplier: created.supplier,
-    branch: created.branch,
-    purchaseDate: created.purchaseDate,
-    totalAmount: created.totalAmount.toNumber(),
-    note: created.note,
-    createdBy: created.createdBy.name,
-    createdAt: created.createdAt.toISOString(),
-    items: created.items.map((i) => ({
-      id: i.id,
-      partId: i.partId,
-      partCode: i.part.code,
-      partName: i.part.name,
-      brand: i.part.brand?.name ?? null,
-      model: i.part.deviceModel?.name ?? null,
-      color: i.part.color,
-      quantity: i.quantity,
-      purchaseRate: i.purchaseRate.toNumber(),
-      branchSaleRate: i.branchSaleRate?.toNumber() ?? null,
-      customerRate: i.customerRate?.toNumber() ?? null,
-      lineTotal: i.lineTotal.toNumber(),
-    })),
-  };
+  return toDto(created);
 }

@@ -4,6 +4,7 @@ import {
   manualPoSchema,
   poDecisionSchema,
   poListQuerySchema,
+  poPartSearchQuerySchema,
   poRemarkSchema,
   purchaseBillCreateSchema,
   ROLES,
@@ -26,6 +27,10 @@ const everyone = authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.STOREK
 export const purchaseOrderRoutes = Router();
 purchaseOrderRoutes.get('/', everyone, validate({ query: poListQuerySchema }), async (req, res) => {
   res.json(await service.list(actorOf(req), (res.locals.query as { branchId?: string }).branchId));
+});
+purchaseOrderRoutes.get('/parts', branchSide, validate({ query: poPartSearchQuerySchema }), async (req, res) => {
+  const q = res.locals.query as { search: string; branchId?: string };
+  res.json(await service.searchParts(actorOf(req), q.search, q.branchId));
 });
 purchaseOrderRoutes.post('/', branchSide, validate({ body: manualPoSchema }), async (req, res) => {
   res.status(201).json(await service.createManual(req.body, actorOf(req)));

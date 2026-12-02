@@ -271,6 +271,10 @@ export const manualPoSchema = z.object({
 });
 export type ManualPoData = z.output<typeof manualPoSchema>;
 
+export const poPartSearchQuerySchema = z.object({ branchId: z.uuid().optional(), search: z.string().trim().min(1).max(60) });
+/** A part a branch can order, with the branch's own stock and what the warehouse (Central Store) holds. */
+export type PoPartSearchRowDto = { partId: string; code: string; name: string; color: string | null; brand: string | null; model: string | null; branchQty: number; warehouseQty: number; rate: number };
+
 export const poDecisionSchema = z.object({ reason: z.string().trim().min(3, 'Enter the reason').max(300) });
 
 const supplyLines = z

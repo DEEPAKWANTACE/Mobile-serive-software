@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,6 +8,7 @@ import {
   type BranchDto,
   type Paginated,
   type PoStage,
+  type PoPartSearchRowDto,
   type PurchaseOrderDto,
   type StockRowDto,
 } from '@msm/shared';
@@ -48,7 +49,11 @@ export function PurchaseOrdersPage() {
     : [{ key: 'open', label: 'Open' }, { key: 'draft', label: 'Drafts' }, { key: 'done', label: 'Finished' }, { key: 'all', label: 'All' }];
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? tabs[0]!.key;
   const [branchId, setBranchId] = useState(params.get('branchId') ?? '');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(params.get('new') === 'low');
+  const closeCreating = () => {
+    setCreating(false);
+    if (params.has('new')) setParams((p) => (p.delete('new'), p), { replace: true });
+  };
   const { items: branches } = useOptions<BranchDto>('branches', {}, { enabled: isSupplier });
   const orders = useQuery({
     queryKey: ['purchase-orders', branchId],
@@ -96,8 +101,8 @@ export function PurchaseOrdersPage() {
           ))}
         </div>
       )}
-      <Modal open={creating} onClose={() => setCreating(false)} title="New purchase order to Central Store" size="lg">
-        {creating && <NewOrderForm onDone={() => setCreating(false)} />}
+      <Modal open={creating} onClose={closeCreating} title="New purchase order to Main Store (warehouse)" size="lg">
+        {creating && <NewOrderForm autoLow={params.get('new') === 'low'} onDone={closeCreating} />}
       </Modal>
     </div>
   );
@@ -307,7 +312,7 @@ function OrderCard({ po, isSupplier, isBranch }: { po: PurchaseOrderDto; isSuppl
 type Picked = { partId: string; code: string; name: string; inStock: number; quantity: string };
 
 /** A branch picks the parts it wants; "Add low-stock parts" fills in everything at or below its minimum. */
-function NewOrderForm({ onDone }: { onDone: () => void }) {
+function NewOrderForm({ onDone, autoLow = false }: { onDone: () => void; autoLow?: boolean }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const own = user?.branch?.id ?? '';
@@ -319,8 +324,8 @@ function NewOrderForm({ onDone }: { onDone: () => void }) {
   const [note, setNote] = useState('');
 
   const found = useQuery({
-    queryKey: ['inventory', 'stock', 'po-search', branchId, search],
-    queryFn: () => api.get<Paginated<StockRowDto>>(`/inventory/stock?${toQueryString({ branchId, search, page: 1, pageSize: 8 })}`),
+    queryKey: ['purchase-orders', 'parts', branchId, search],
+    queryFn: () => api.get<PoPartSearchRowDto[]>(`/purchase-orders/parts?${toQueryString({ branchId: own ? undefined : branchId, search })}`),
     enabled: !!branchId && search.length > 0,
   });
   const add = (rows: StockRowDto[], quantity: (r: StockRowDto) => number) =>
@@ -334,6 +339,15 @@ function NewOrderForm({ onDone }: { onDone: () => void }) {
     onSuccess: (res) => (res.items.length ? add(res.items, (r) => Math.max(1, r.part.reorderLevel * 2 - r.quantity)) : toast.info('No part is at or below its minimum level')),
     onError: (e) => toast.error(e.message),
   });
+  // Arrived from the dashboard's "Order now": fill in the low-stock parts straight away.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (autoLow && branchId && !prefilled.current) {
+      prefilled.current = true;
+      addLow.mutate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLow, branchId]);
   const save = useMutation({
     mutationFn: (send: boolean) => api.post<PurchaseOrderDto>('/purchase-orders', { branchId: own ? undefined : branchId, note: note.trim() || undefined, send, lines: lines.map((l) => ({ partId: l.partId, quantity: Number(l.quantity) })) }),
     onSuccess: (po) => {
@@ -363,13 +377,17 @@ function NewOrderForm({ onDone }: { onDone: () => void }) {
           </div>
           {search && (
             <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
-              {(found.data?.items ?? []).map((r) => (
-                <li key={r.part.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
-                  <span><span className="font-mono font-semibold">{r.part.code}</span> · {r.part.name} <span className="text-xs text-slate-500">({r.quantity} in stock)</span></span>
-                  <Button type="button" size="sm" variant="secondary" disabled={lines.some((l) => l.partId === r.part.id)} onClick={() => add([r], () => 1)}>Add</Button>
+              {(found.data ?? []).map((r) => (
+                <li key={r.partId} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                  <span>
+                    <span className="font-mono font-semibold">{r.code}</span> · {[r.brand, r.model, r.name].filter(Boolean).join(' ')}{r.color ? ` (${r.color})` : ''}{' '}
+                    <span className="text-xs text-slate-500">· mine {r.branchQty} · warehouse {r.warehouseQty}</span>
+                    {r.warehouseQty === 0 && <span className="ml-1 text-xs font-medium text-amber-600">out of stock at warehouse</span>}
+                  </span>
+                  <Button type="button" size="sm" variant="secondary" disabled={lines.some((l) => l.partId === r.partId)} onClick={() => setLines((c) => [...c, { partId: r.partId, code: r.code, name: r.name, inStock: r.branchQty, quantity: '1' }])}>Add</Button>
                 </li>
               ))}
-              {found.data && !found.data.items.length && <li className="px-3 py-2 text-slate-500">No part matches</li>}
+              {found.data && !found.data.length && <li className="px-3 py-2 text-slate-500">No part matches</li>}
             </ul>
           )}
         </>

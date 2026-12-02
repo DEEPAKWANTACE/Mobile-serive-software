@@ -5,10 +5,10 @@ type Props = {
   onClose: () => void;
   title: string;
   children: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 };
 
-const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' };
+const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-6xl' };
 
 /** Accessible modal built on the native <dialog> (focus trap + Esc handled by the browser). */
 export function Modal({ open, onClose, title, children, size = 'md' }: Props) {

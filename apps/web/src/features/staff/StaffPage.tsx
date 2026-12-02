@@ -186,7 +186,11 @@ function StaffForm({ user, me, roles, branches, onDone }: StaffFormProps) {
 
   const onSubmit = handleSubmit((data) =>
     save.mutate(
-      { id: user?.id, data: user ? (({ password: _, ...rest }) => rest)(data) : data },
+      {
+        id: user?.id,
+        // The warehouse storekeeper belongs to no branch.
+        data: (({ ...d }) => (d.role === ROLES.CENTRAL_STOREKEEPER ? { ...d, branchId: null } : d))(user ? (({ password: _, ...rest }) => rest)(data) : data),
+      },
       {
         onSuccess: async (saved) => {
           if (aadhaarPhoto[0]) {
@@ -235,7 +239,12 @@ function StaffForm({ user, me, roles, branches, onDone }: StaffFormProps) {
           </select>
         </Field>
       )}
-      {role !== ROLES.SUPER_ADMIN &&
+      {role === ROLES.CENTRAL_STOREKEEPER ? (
+        <Field label="Branch" hint="Warehouse storekeeper — not tied to any branch">
+          <input value="None (Central Warehouse)" disabled className={inputClass} />
+        </Field>
+      ) : (
+        role !== ROLES.SUPER_ADMIN &&
         (isSuperAdmin && !isSelf ? (
           <Field label="Branch" required error={errors.branchId?.message}>
             <select
@@ -244,8 +253,7 @@ function StaffForm({ user, me, roles, branches, onDone }: StaffFormProps) {
               aria-invalid={!!errors.branchId}
             >
               <option value="">Select branch</option>
-              {/* The Central Storekeeper works only at the Central Store; everyone else at a branch. */}
-              {branches.filter((b) => (b.type === 'CENTRAL_STORE') === (role === ROLES.CENTRAL_STOREKEEPER)).map((b) => (
+              {branches.filter((b) => b.type !== 'CENTRAL_STORE').map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name} ({b.code})
                 </option>
@@ -256,7 +264,8 @@ function StaffForm({ user, me, roles, branches, onDone }: StaffFormProps) {
           <Field label="Branch">
             <input value={(isSelf ? user?.branch?.name : me.branch?.name) ?? ''} disabled className={inputClass} />
           </Field>
-        ))}
+        ))
+      )}
       <Field label="Address" error={errors.address?.message} className="sm:col-span-2">
         <input {...register('address')} className={inputClass} />
       </Field>

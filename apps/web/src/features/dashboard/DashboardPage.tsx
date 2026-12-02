@@ -232,8 +232,23 @@ function StoreDashboard() {
   });
   const d = q.data;
 
+  const needOrder = (d?.lowStockAlert ?? 0) + (d?.outOfStock ?? 0);
+
   return (
     <div className="space-y-4">
+      {needOrder > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="flex items-center gap-3 text-sm text-amber-900">
+            <AlertTriangle className="size-5 shrink-0 text-amber-600" />
+            <span>
+              <b>{needOrder} spare part{needOrder === 1 ? '' : 's'}</b> {needOrder === 1 ? 'is' : 'are'} at or below the minimum level ({d?.lowStockAlert} low, {d?.outOfStock} out of stock). Order from the Main Store now.
+            </span>
+          </div>
+          <Link to="/store/purchase-orders?new=low" className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700">
+            Order now
+          </Link>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <StatCard label="Total Available Stock" value={d?.totalAvailableStock} to="/store/stock" tone="brand" icon={PackageCheck} />
         <StatCard label="Stock Value" value={d ? formatCurrency(d.stockValue) : undefined} to="/store/stock" tone="info" icon={Wallet} />

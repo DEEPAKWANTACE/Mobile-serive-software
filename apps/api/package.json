@@ -13,6 +13,7 @@
     "postdb:migrate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed-warehouse": "tsx --env-file=.env prisma/seed-warehouse.ts",
     "db:seed-test-accounts": "tsx --env-file=.env prisma/seed-test-accounts.ts",
     "db:seed-rejection-reasons": "tsx --env-file=.env prisma/seed-rejection-reasons.ts",
     "db:seed-test-fixtures": "tsx --env-file=.env prisma/seed-test-fixtures.ts",

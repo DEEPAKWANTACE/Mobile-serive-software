@@ -26,8 +26,19 @@ const ROTATION_GRACE_MS = 30_000;
 // Used to keep login timing similar whether or not the username exists.
 const dummyHash = hashPassword('timing-safe-dummy-password');
 
-function findUserByUsername(username: string) {
-  return prisma.user.findUnique({ where: { username }, select: userSelect });
+/** The Central Storekeeper belongs to no branch; at sign-in they are placed in the warehouse (Central Store). */
+async function withWarehouse<T extends { role: string; branch: { id: string; code: string; name: string; isActive: boolean } | null }>(user: T): Promise<T> {
+  if (user.role !== 'CENTRAL_STOREKEEPER' || user.branch) return user;
+  const store = await prisma.branch.findFirst({
+    where: { type: 'CENTRAL_STORE', isActive: true },
+    select: { id: true, code: true, name: true, isActive: true },
+  });
+  return { ...user, branch: store };
+}
+
+async function findUserByUsername(username: string) {
+  const user = await prisma.user.findUnique({ where: { username }, select: userSelect });
+  return user ? withWarehouse(user) : null;
 }
 
 function toAuthUser(user: UserRecord): AuthUser {
@@ -122,7 +133,8 @@ export async function refresh(refreshToken: string, ctx: ClientContext) {
 
   if (session.expiresAt < new Date()) throw new HttpError(401, 'Session expired', 'SESSION_INVALID');
 
-  assertCanSignIn(session.user);
+  const sessionUser = await withWarehouse(session.user);
+  assertCanSignIn(sessionUser);
 
   // Atomic rotation: only one concurrent request can revoke this session.
   const { count } = await prisma.session.updateMany({
@@ -131,7 +143,7 @@ export async function refresh(refreshToken: string, ctx: ClientContext) {
   });
   if (count === 0) throw new HttpError(401, 'Session expired', 'SESSION_INVALID');
 
-  return issueTokens(session.user, ctx);
+  return issueTokens(sessionUser, ctx);
 }
 
 export async function logout(refreshToken: string | undefined) {
@@ -145,6 +157,7 @@ export async function logout(refreshToken: string | undefined) {
 export async function getCurrentUser(userId: string): Promise<AuthUser> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: userSelect });
   if (!user) throw HttpError.unauthorized();
-  assertCanSignIn(user);
-  return toAuthUser(user);
+  const resolved = await withWarehouse(user);
+  assertCanSignIn(resolved);
+  return toAuthUser(resolved);
 }

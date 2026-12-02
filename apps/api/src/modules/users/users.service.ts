@@ -63,9 +63,10 @@ function assertCanManage(actor: Actor, target: { role: Role; branchId: string | 
   }
 }
 
-/** Super Admin has no branch; every other role must have one. */
+/** Super Admin and the Central (warehouse) Storekeeper have no branch; every other role must have one. */
 function resolveBranch(role: Role, branchId: string | null | undefined) {
   if (role === ROLES.SUPER_ADMIN) return null;
+  if (role === ROLES.CENTRAL_STOREKEEPER) return branchId ?? null;
   if (!branchId) throw HttpError.badRequest('Invalid request', { branchId: ['Select a branch'] });
   return branchId;
 }
