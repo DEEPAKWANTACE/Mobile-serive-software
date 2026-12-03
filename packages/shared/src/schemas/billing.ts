@@ -18,6 +18,8 @@ export const deliverySchema = z
       .max(5)
       .default([]),
     refund: z.object({ mode: z.enum(PAYMENT_MODES), amount: money.refine((v) => v > 0, 'Enter amount'), reference: optionalText(60) }).nullish(),
+    /** Mandatory on every delivery: no job is delivered without Cash, UPI or Card being selected. */
+    paymentMode: z.enum(PAYMENT_MODES, 'Select the payment mode — Cash, UPI or Card'),
     deliveredTo: z.string().trim().min(2, 'Who collected the phone?').max(100),
     accessoriesReturned: z.boolean().default(false),
     /** Required when a loaner phone is still with the customer: confirms it is back. */

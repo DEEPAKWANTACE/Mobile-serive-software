@@ -10,7 +10,8 @@ import { formatCurrency } from '@/lib/format';
 import { showDeliveredPrintToast } from './DeliveredPrintToast';
 import { ImeiInput } from '@/features/jobs/ImeiInput';
 
-type PayRow = { mode: PaymentMode; amount: string; reference: string };
+// Mode starts unselected: the counter must pick Cash, UPI or Card for every delivery.
+type PayRow = { mode: PaymentMode | ''; amount: string; reference: string };
 
 /** Counter hands the phone back: bill (from approved estimate), discount, payments / refund, accessories, collector. */
 export function DeliveryForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
@@ -73,8 +74,10 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
   const total = roundMoney(bill.subtotal - (isRwr ? 0 : Number(discount) || 0));
   const due = roundMoney(total - bill.paid);
 
-  const [payments, setPayments] = useState<PayRow[]>(() => [{ mode: 'CASH', amount: due > 0 ? String(due) : '', reference: '' }]);
-  const [refundMode, setRefundMode] = useState<PaymentMode>('CASH');
+  const [payments, setPayments] = useState<PayRow[]>(() => [{ mode: '', amount: due > 0 ? String(due) : '', reference: '' }]);
+  const [refundMode, setRefundMode] = useState<PaymentMode | ''>('');
+  // Nothing to collect or refund (e.g. fully paid in advance): the mode is still selected.
+  const [settleMode, setSettleMode] = useState<PaymentMode | ''>('');
   const [touched, setTouched] = useState(false);
   // Until the user edits it, a single payment row follows the balance (e.g. after a discount is typed).
   useEffect(() => {
@@ -85,6 +88,9 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
   const missingImei = bill.imeiAsked && imeiChoice === 'IMEI' && (bill.imeiRequired ? !isValidImei(imei.trim()) : imei.trim() !== '' && !isValidImei(imei.trim()));
   const missingSerialNumber = bill.serialNumberRequired && !job.serialNumber;
   const missingIdentification = missingImei || missingSerialNumber;
+  const collecting = due > 0 && !isRwr;
+  const paymentMode: PaymentMode | '' = collecting ? (payments.find((p) => Number(p.amount) > 0)?.mode ?? '') : due < 0 ? refundMode : settleMode;
+  const missingPaymentMode = !paymentMode || (collecting && payments.some((p) => Number(p.amount) > 0 && !p.mode));
 
   const deliver = useMutation({
     mutationFn: () =>
@@ -93,6 +99,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
         discountReason: isRwr ? null : discountReason || null,
         payments: due > 0 ? payments.filter((p) => Number(p.amount) > 0).map((p) => ({ ...p, reference: p.reference || null })) : [],
         refund: due < 0 ? { mode: refundMode, amount: -due } : null,
+        paymentMode,
         deliveredTo,
         accessoriesReturned,
         // The form is only reachable after confirming a pending loaner phone was received back.
@@ -222,7 +229,8 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
           <div className="space-y-2">
             {payments.map((p, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <select value={p.mode} onChange={(e) => setPay(i, { mode: e.target.value as PaymentMode })} aria-label="Payment mode" className={`${inputClass} w-28!`}>
+                <select value={p.mode} onChange={(e) => setPay(i, { mode: e.target.value as PaymentMode })} aria-label="Payment mode" className={`${inputClass} w-32!`}>
+                  <option value="" disabled>Select mode</option>
                   {PAYMENT_MODES.map((m) => (
                     <option key={m} value={m}>
                       {PAYMENT_MODE_LABELS[m]}
@@ -230,7 +238,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
                   ))}
                 </select>
                 <input value={p.amount} onChange={(e) => setPay(i, { amount: e.target.value })} inputMode="decimal" placeholder="₹ Amount" aria-label="Amount" className={`${inputClass} w-32!`} />
-                {p.mode !== 'CASH' && (
+                {p.mode && p.mode !== 'CASH' && (
                   <input value={p.reference} onChange={(e) => setPay(i, { reference: e.target.value })} placeholder="Txn ref." aria-label="Reference" className={`${inputClass} w-40!`} />
                 )}
                 {payments.length > 1 && (
@@ -247,7 +255,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
               className="mt-2"
               onClick={() => {
                 setTouched(true);
-                setPayments((rows) => [...rows, { mode: 'UPI', amount: collected < due ? String(roundMoney(due - collected)) : '', reference: '' }]);
+                setPayments((rows) => [...rows, { mode: '', amount: collected < due ? String(roundMoney(due - collected)) : '', reference: '' }]);
               }}
             >
               + Split payment
@@ -259,6 +267,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
       {due < 0 && (
         <Field label={`Refund ${formatCurrency(-due)} by`} error={errors.refund}>
           <select value={refundMode} onChange={(e) => setRefundMode(e.target.value as PaymentMode)} className={`${inputClass} w-40!`}>
+            <option value="" disabled>Select mode</option>
             {PAYMENT_MODES.map((m) => (
               <option key={m} value={m}>
                 {PAYMENT_MODE_LABELS[m]}
@@ -267,6 +276,20 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
           </select>
         </Field>
       )}
+
+      {!collecting && due >= 0 && (
+        <Field label="Payment mode" required error={errors.paymentMode}>
+          <select value={settleMode} onChange={(e) => setSettleMode(e.target.value as PaymentMode)} className={`${inputClass} w-40!`}>
+            <option value="" disabled>Select mode</option>
+            {PAYMENT_MODES.map((m) => (
+              <option key={m} value={m}>
+                {PAYMENT_MODE_LABELS[m]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {collecting && errors.paymentMode && <p className="text-xs text-red-600">{errors.paymentMode}</p>}
 
       {bill.kind === 'REPAIR' && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -297,11 +320,14 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
           </span>
         </label>
       )}
+      {missingPaymentMode && (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Select the payment mode (Cash, UPI or Card) to deliver.</p>
+      )}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" loading={deliver.isPending} disabled={missingIdentification}>
+        <Button type="submit" loading={deliver.isPending} disabled={missingIdentification || missingPaymentMode}>
           {isRwr ? 'Deliver to customer' : 'Deliver & create invoice'}
         </Button>
       </div>

@@ -159,6 +159,11 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
     if (collected > 0) throw invalid('payments', 'Nothing to collect — the customer has paid more than the bill');
     if (!data.refund || roundMoney(data.refund.amount) !== -due) throw invalid('refund', `Refund exactly ₹${(-due).toFixed(2)} to the customer`);
   }
+  // The selected payment mode must match the money actually moving (if any).
+  const movedModes = [...data.payments.map((p) => p.mode), ...(data.refund ? [data.refund.mode] : [])];
+  if (movedModes.length && !movedModes.includes(data.paymentMode)) {
+    throw invalid('paymentMode', 'The payment mode does not match the payments entered');
+  }
 
   const now = new Date();
   return prisma.$transaction(async (tx) => {
@@ -171,6 +176,7 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
         deliveredById: actor.sub,
         deliveredTo: data.deliveredTo,
         deliveryNote: data.note ?? null,
+        deliveryPaymentMode: data.paymentMode,
         ...(bill.loanerPending && { loanerReturnedAt: now, loanerReturnedById: actor.sub }),
         ...(deliveryImei && { imei: deliveryImei }),
         // Repair warranty is decided at delivery (branch default pre-filled).
@@ -242,6 +248,7 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
           discount,
           collected,
           refund: data.refund?.amount ?? 0,
+          paymentMode: data.paymentMode,
           deliveredTo: data.deliveredTo,
           ...(bill.loanerPending && { loanerReturned: bill.loanerPending }),
         },

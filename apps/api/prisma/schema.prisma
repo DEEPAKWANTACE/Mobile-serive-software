@@ -457,7 +457,9 @@ model Job {
   /// Name of the person who collected the phone (customer or someone on their behalf).
   deliveredTo             String?            @map("delivered_to")
   deliveryNote            String?            @map("delivery_note")
-  deliveredBy             User?              @relation("JobDeliveredBy", fields: [deliveredById], references: [id])
+  /// Payment mode the counter selected at delivery (mandatory for every delivery).
+  deliveryPaymentMode     PaymentMode?       @map("delivery_payment_mode")
+  deliveredBy           User?              @relation("JobDeliveredBy", fields: [deliveredById], references: [id])
   invoice                 Invoice?
   parts                   JobPart[]
   stockMovements          StockMovement[]
