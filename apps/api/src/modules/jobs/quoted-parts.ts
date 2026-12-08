@@ -74,14 +74,14 @@ export async function toQuotedPartDtos(rows: QuotedRow[], branchId: string): Pro
 const COUNTER_ROLES: readonly string[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO];
 
 /**
- * Counter replaces the parts quoted on a job. A part kept from before keeps the price it was quoted at;
+ * Counter or the job's engineer replaces the parts quoted on a job. A part kept from before keeps the price it was quoted at;
  * a newly added one takes today's selling price.
  */
 export async function setQuotedParts(id: string, data: JobQuotedPartsData, actor: Actor) {
   const job = await loadForAccess(id, actor);
-  if (!COUNTER_ROLES.includes(actor.role) || (actor.branchId && actor.branchId !== job.branchId && actor.branchId !== job.currentBranchId)) {
-    throw HttpError.forbidden('Only the counter of this job can change its parts');
-  }
+  const isEngineer = actor.role === ROLES.ENGINEER && job.assignedEngineerId === actor.sub;
+  const isCounter = COUNTER_ROLES.includes(actor.role) && (!actor.branchId || actor.branchId === job.branchId || actor.branchId === job.currentBranchId);
+  if (!isEngineer && !isCounter) throw HttpError.forbidden('Only the counter of this job or its engineer can change its parts');
   if (!EDITABLE_STATUSES.includes(job.status)) throw HttpError.conflict('The parts of this job can no longer be changed');
   if (await prisma.invoice.count({ where: { jobId: id } })) throw HttpError.conflict('This job is already invoiced');
 

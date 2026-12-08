@@ -246,6 +246,29 @@ export async function addStockPart(id: string, { partId, warranty }: StockPartAd
   });
 }
 
+/**
+ * Use a part from the job sheet (engineer or counter): it comes off the job-sheet list, goes on the bill at the
+ * price it was quoted at (one line per piece, so it reaches the invoice) and stock goes down. All or nothing.
+ */
+export async function useQuotedPart(id: string, quotedId: string, actor: Actor) {
+  const job = await loadForCosting(id, actor, { engineerAllowed: true });
+  return prisma.$transaction(async (tx) => {
+    const quoted = await tx.jobQuotedPart.findFirst({ where: { id: quotedId, jobId: id } });
+    if (!quoted) throw HttpError.notFound('This part is no longer on the job sheet');
+    const lines = await currentLines(tx, id);
+    const used = Array.from({ length: quoted.quantity }, () => ({ description: null, partId: quoted.partId, warranty: null, amount: quoted.unitPrice.toNumber() }));
+    const total = await writeLines(tx, job, [...lines, ...used], actor);
+    await setJobTotal(tx, id, total);
+    await tx.jobQuotedPart.delete({ where: { id: quoted.id } });
+    await recordAudit({
+      actorId: actor.sub, action: 'job.quoted_part_used', entityType: 'job', entityId: id, branchId: job.branchId,
+      metadata: { code: quoted.code, name: quoted.name, quantity: quoted.quantity, amount: quoted.unitPrice.toNumber() * quoted.quantity, total },
+      ip: actor.ip,
+    }, tx);
+    return { total };
+  });
+}
+
 export async function removeStockPart(id: string, lineId: string, actor: Actor) {
   const job = await loadForCosting(id, actor, { engineerAllowed: true });
   return prisma.$transaction(async (tx) => {

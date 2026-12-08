@@ -61,12 +61,11 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <JobsPage /> },
               { path: ':id', element: <JobDetailPage /> },
+              // Job sheet print / PDF: every role that can open the job.
+              { path: ':id/print', element: <JobSheetPrintPage /> },
               {
                 element: <RequireAuth roles={[ROLES.BRANCH_MANAGER, ROLES.CCO]} />,
-                children: [
-                  { path: ':id/invoice', element: <InvoicePage /> },
-                  { path: ':id/print', element: <JobSheetPrintPage /> },
-                ],
+                children: [{ path: ':id/invoice', element: <InvoicePage /> }],
               },
               {
                 element: <RequireAuth roles={[ROLES.CCO]} />,

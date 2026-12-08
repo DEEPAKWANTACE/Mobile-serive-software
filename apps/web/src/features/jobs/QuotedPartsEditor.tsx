@@ -138,8 +138,16 @@ export function QuotedPartsEditor({
   );
 }
 
-/** The parts on the job sheet with quantity controls (or read-only when `onQty` is omitted). */
-export function QuotedPartsList({ picks, onQty }: { picks: QuotedPick[]; onQty?: (partId: string, quantity: number) => void }) {
+/**
+ * The parts on the job sheet with quantity controls (or read-only when `onQty` is omitted).
+ * `onUse`: a "Use" button per part (take it from stock and put it on the bill).
+ */
+export function QuotedPartsList({ picks, onQty, onUse, usingId }: {
+  picks: QuotedPick[];
+  onQty?: (partId: string, quantity: number) => void;
+  onUse?: (pick: QuotedPick) => void;
+  usingId?: string | null;
+}) {
   return (
     <div>
       <div className="mb-1.5 text-sm font-medium text-slate-700">Parts on this job sheet</div>
@@ -161,6 +169,17 @@ export function QuotedPartsList({ picks, onQty }: { picks: QuotedPick[]; onQty?:
                 <span className="text-slate-500">× {p.quantity}</span>
               )}
               <span className="w-24 text-right font-medium">{formatCurrency(p.unitPrice * p.quantity)}</span>
+              {onUse && (
+                <button
+                  type="button"
+                  onClick={() => onUse(p)}
+                  disabled={!!usingId}
+                  title="Take from stock and add to the bill"
+                  className="rounded-md bg-brand-600 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white hover:bg-brand-700 disabled:opacity-50"
+                >
+                  {usingId === p.partId ? 'Using…' : 'Use'}
+                </button>
+              )}
               {onQty && (
                 <button type="button" onClick={() => onQty(p.partId, 0)} aria-label={`Remove ${p.code}`} className="rounded px-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600">✕</button>
               )}

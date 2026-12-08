@@ -24,17 +24,37 @@ export function QuotedPartsCard({ job }: { job: JobDto }) {
   const [editing, setEditing] = useState(false);
   const isCounter = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO].some((r) => r === user?.role)
     && (!user?.branch || user.branch.id === job.branch.id || user.branch.id === job.currentBranch.id);
-  const canEdit = isCounter && EDITABLE_STATUSES.includes(job.status) && !job.invoice;
+  const isAssignedEngineer = user?.role === ROLES.ENGINEER && job.assignedEngineer?.id === user.id;
+  const open = EDITABLE_STATUSES.includes(job.status) && !job.invoice;
+  const canEdit = (isCounter || isAssignedEngineer) && open;
+  // Using a part takes stock: the job's engineer, CCO or Branch Manager (as for "Add part from stock").
+  const canUse = open && (isAssignedEngineer || (isCounter && (user?.role === ROLES.CCO || user?.role === ROLES.BRANCH_MANAGER)));
+  const queryClient = useQueryClient();
+  const use = useMutation({
+    mutationFn: (pick: QuotedPick) => {
+      const row = job.quotedParts.find((q) => q.partId === pick.partId)!;
+      return api.post(`/jobs/${job.id}/quoted-parts/${row.id}/use`);
+    },
+    onSuccess: (_r, pick) => {
+      toast.success(`${pick.code} used — stock reduced and added to the bill`);
+      void queryClient.invalidateQueries();
+    },
+    onError: (err) => toast.error(err.message),
+  });
   if (!job.quotedParts.length && !canEdit) return null;
 
   return (
     <Card
       title="Spare parts on job sheet"
-      subtitle="Picked for this model · stock shown is at the branch that has the phone"
+      subtitle={canUse ? 'Tap Use when the part is fitted: stock goes down and it is added to the bill / invoice' : 'Picked for this model · stock shown is at the branch that has the phone'}
       actions={canEdit && <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>{job.quotedParts.length ? 'Change parts' : '+ Add parts'}</Button>}
     >
       {job.quotedParts.length ? (
-        <QuotedPartsList picks={picksOf(job)} />
+        <QuotedPartsList
+          picks={picksOf(job)}
+          onUse={canUse ? (p) => use.mutate(p) : undefined}
+          usingId={use.isPending ? (use.variables?.partId ?? null) : null}
+        />
       ) : (
         <p className="text-sm text-slate-500">No parts were picked on the job sheet.</p>
       )}

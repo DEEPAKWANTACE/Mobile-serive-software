@@ -225,10 +225,17 @@ export function JobDetailPage() {
           {job.warranty && <Row label="Warranty">{WARRANTY_LABELS[job.warranty]}</Row>}
           {!isEngineer && <Row label="Balance">{job.balance ? <span className={job.balance > 0 ? 'font-medium text-amber-700' : ''}>{formatCurrency(Math.abs(job.balance))}{job.balance < 0 ? ' refund' : ''}</span> : '—'}</Row>}
         </dl>
+        {!canManage && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+            <Link to={`/jobs/${job.id}/print`}>
+              <Button size="sm" variant="secondary">🖨 Job sheet / PDF</Button>
+            </Link>
+          </div>
+        )}
         {canManage && (
           <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
             <Link to={`/jobs/${job.id}/print`}>
-              <Button size="sm" variant="secondary">🖨 Print job sheet</Button>
+              <Button size="sm" variant="secondary">🖨 Print job sheet / PDF</Button>
             </Link>
             {job.invoice && user?.role !== ROLES.SUPER_ADMIN && (
               <Link to={`/jobs/${job.id}/invoice`}>
@@ -335,7 +342,7 @@ export function JobDetailPage() {
         )}
         {activeTab === 'work' && (
           <>
-            {job.quotedParts.length > 0 && <QuotedPartsCard job={job} />}
+            <QuotedPartsCard job={job} />
             <StockPartsCard job={job} />
             <WorkPanel job={job} />
           </>
@@ -1034,6 +1041,8 @@ function describe(entry: JobHistoryEntryDto) {
       const to = Array.isArray(meta.to) ? (meta.to as string[]) : [];
       return to.length ? `Spare parts on job sheet: ${to.join(', ')}` : 'Spare parts removed from job sheet';
     }
+    case 'job.quoted_part_used':
+      return `Job sheet part used: ${String(meta.code ?? '')} ${String(meta.name ?? '')} × ${Number(meta.quantity ?? 1)} — stock reduced, added to bill`;
     case 'job.photos_added': {
       const kind = meta.kind as PhotoKind | undefined;
       const count = Number(meta.count ?? 0);

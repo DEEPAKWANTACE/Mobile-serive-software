@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { Link, useParams } from 'react-router';
 import { PAYMENT_MODE_LABELS, type JobDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
@@ -16,6 +17,8 @@ export function JobSheetPrintPage() {
   const { isLoading, error } = query;
   const testJob = useMemo(() => (isTest ? makeTestJob() : null), [isTest]);
   const job = testJob ?? query.data;
+  const pdfSheets = useRef<Partial<Record<'customer' | 'office', HTMLElement | null>>>({});
+  const [makingPdf, setMakingPdf] = useState(false);
   if (!isTest && isLoading) return <div className="p-10 text-center text-slate-500">Loading…</div>;
   if (error || !job) return <div className="p-10 text-center text-slate-600">{error?.message ?? 'Job not found'}</div>;
 
@@ -27,6 +30,40 @@ export function JobSheetPrintPage() {
     }));
   };
 
+  /** Both copies as one PDF (an A5 page each): downloaded, or handed to the share sheet on a phone. */
+  const downloadPdf = async () => {
+    if (makingPdf) return;
+    setMakingPdf(true);
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
+      await document.fonts.ready;
+      const pdf = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 5;
+      for (const [i, copy] of (['customer', 'office'] as const).entries()) {
+        const el = pdfSheets.current[copy];
+        if (!el) throw new Error('Job sheet not ready');
+        const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+        const ratio = Math.min((pageW - margin * 2) / canvas.width, (pageH - margin * 2) / canvas.height);
+        if (i > 0) pdf.addPage('a5', 'portrait');
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pageW - canvas.width * ratio) / 2, margin, canvas.width * ratio, canvas.height * ratio);
+      }
+      const fileName = `Job-Sheet-${serial(job.jobNumber)}.pdf`;
+      const file = new File([pdf.output('blob')], fileName, { type: 'application/pdf' });
+      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: fileName });
+      } else {
+        pdf.save(fileName);
+        toast.success('Job sheet PDF downloaded');
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') toast.error('Could not create the job sheet PDF');
+    } finally {
+      setMakingPdf(false);
+    }
+  };
+
   return <div className="mx-auto max-w-[1600px]">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
       <Link to={isTest ? "/jobs" : `/jobs/${job.id}`} className="text-sm text-slate-500 hover:underline">← Back to job</Link>
@@ -34,6 +71,7 @@ export function JobSheetPrintPage() {
         <Button onClick={() => printCopies('both')}>Print Both</Button>
         <Button variant="secondary" onClick={() => printCopies('customer')}>Print Customer</Button>
         <Button variant="secondary" onClick={() => printCopies('office')}>Print Office Copy</Button>
+        <Button variant="secondary" loading={makingPdf} onClick={() => void downloadPdf()}>{makingPdf ? 'Making PDF…' : 'Download PDF'}</Button>
       </div>
     </div>
 
@@ -57,6 +95,12 @@ export function JobSheetPrintPage() {
         <Sheet job={job} copy="customer" />
         <Sheet job={job} copy="office" />
       </div>
+    </div>
+
+    {/* Off-screen, fixed-width copies the PDF is drawn from. */}
+    <div aria-hidden className="pointer-events-none fixed top-0 left-[-10000px] w-[620px] print:hidden">
+      <div ref={(el) => { pdfSheets.current.customer = el; }}><Sheet job={job} copy="customer" /></div>
+      <div ref={(el) => { pdfSheets.current.office = el; }}><Sheet job={job} copy="office" /></div>
     </div>
 
     <div className="hidden print:block print:space-y-0">
@@ -191,6 +235,19 @@ function Sheet({ job, copy }: { job: JobDto; copy: 'customer' | 'office' }) {
             <li key={p.id} className="flex justify-between gap-2">
               <span className="min-w-0 break-words"><span className="font-mono">{p.code}</span> {p.name}{p.color ? ` · ${p.color}` : ''}{p.quantity > 1 ? ` × ${p.quantity}` : ''}</span>
               <span className="whitespace-nowrap">{formatCurrency(p.unitPrice * p.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    {!(job.approvedAt && job.estimateLines.length > 0) && job.estimateLines.some((l) => l.part) && (
+      <div className="border-b border-black py-2 print:shrink-0 print:py-1">
+        <div className="font-semibold">Parts used</div>
+        <ul className="mt-0.5 text-[0.9em]">
+          {job.estimateLines.filter((l) => l.part).map((l) => (
+            <li key={l.id} className="flex justify-between gap-2">
+              <span className="min-w-0 break-words"><span className="font-mono">{l.part!.code}</span> {l.part!.name}{l.warranty ? ` · Warranty ${l.warranty}` : ''}</span>
+              <span className="whitespace-nowrap">{formatCurrency(l.amount)}</span>
             </li>
           ))}
         </ul>

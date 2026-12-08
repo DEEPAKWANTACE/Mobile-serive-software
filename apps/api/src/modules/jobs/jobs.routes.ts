@@ -251,10 +251,19 @@ jobRoutes.put('/:id/amounts', trackAction('Amounts updated'), authorize(ROLES.BR
 jobRoutes.put('/:id/lines', trackAction('Bill lines updated'), authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: jobLinesSchema }), async (req, res) => {
   res.json(await costing.setLines(req.params.id as string, req.body, actorOf(req)));
 });
-// Parts quoted for the model (shown on the job and its print); stock is not touched.
-jobRoutes.put('/:id/quoted-parts', trackAction('Quoted parts updated'), authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: jobQuotedPartsSchema }), async (req, res) => {
+// Parts quoted for the model (shown on the job and its print), by the counter or the job's engineer; stock is not touched.
+jobRoutes.put('/:id/quoted-parts', trackAction('Quoted parts updated'), authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ENGINEER), validate({ params: idParamSchema, body: jobQuotedPartsSchema }), async (req, res) => {
   res.json(await setQuotedParts(req.params.id as string, req.body, actorOf(req)));
 });
+jobRoutes.post(
+  '/:id/quoted-parts/:quotedId/use',
+  trackAction('Job sheet part used'),
+  authorize(ROLES.ENGINEER, ROLES.BRANCH_MANAGER, ROLES.CCO),
+  validate({ params: z.object({ id: z.uuid(), quotedId: z.uuid() }) }),
+  async (req, res) => {
+    res.json(await costing.useQuotedPart(req.params.id as string, req.params.quotedId as string, actorOf(req)));
+  },
+);
 jobRoutes.post('/:id/stock-parts', trackAction('Stock part used'), authorize(ROLES.ENGINEER, ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: stockPartAddSchema }), async (req, res) => {
   res.status(201).json(await costing.addStockPart(req.params.id as string, req.body, actorOf(req)));
 });
