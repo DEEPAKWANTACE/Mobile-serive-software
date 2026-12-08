@@ -49,6 +49,7 @@ import {
   repeatRepairSchema,
   jobAmountsSchema,
   stockPartAddSchema,
+  jobQuotedPartsSchema,
 } from '@msm/shared';
 import { authorize } from '../../middleware/authorize.ts';
 import { multipartJson } from '../../middleware/multipart-json.ts';
@@ -56,6 +57,7 @@ import { validate } from '../../middleware/validate.ts';
 import * as billing from '../billing/billing.controller.ts';
 import { bulkJobIds, createdJobId, l4RequestJobId, trackAction, transferJobId } from './track-action.ts';
 import * as calling from '../calling/calling.service.ts';
+import { setQuotedParts } from './quoted-parts.ts';
 import { actorOf } from '../../lib/request-context.ts';
 import * as inventory from '../inventory/inventory.controller.ts';
 import * as controller from './jobs.controller.ts';
@@ -248,6 +250,10 @@ jobRoutes.put('/:id/amounts', trackAction('Amounts updated'), authorize(ROLES.BR
 });
 jobRoutes.put('/:id/lines', trackAction('Bill lines updated'), authorize(ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: jobLinesSchema }), async (req, res) => {
   res.json(await costing.setLines(req.params.id as string, req.body, actorOf(req)));
+});
+// Parts quoted for the model (shown on the job and its print); stock is not touched.
+jobRoutes.put('/:id/quoted-parts', trackAction('Quoted parts updated'), authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: jobQuotedPartsSchema }), async (req, res) => {
+  res.json(await setQuotedParts(req.params.id as string, req.body, actorOf(req)));
 });
 jobRoutes.post('/:id/stock-parts', trackAction('Stock part used'), authorize(ROLES.ENGINEER, ROLES.BRANCH_MANAGER, ROLES.CCO), validate({ params: idParamSchema, body: stockPartAddSchema }), async (req, res) => {
   res.status(201).json(await costing.addStockPart(req.params.id as string, req.body, actorOf(req)));

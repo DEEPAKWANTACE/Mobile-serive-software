@@ -33,7 +33,7 @@ export async function list(query: CatalogListQuery, actor: Actor) {
 }
 
 export async function create(data: BrandCreateData, actor: Actor) {
-  const branchId = writeCatalogBranch(actor, data.branchId);
+  const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
   return prisma.$transaction(async (tx) => {
     const row = await tx.brand.create({ data: { name: data.name, branchId }, select });
     await recordAudit(
@@ -46,7 +46,7 @@ export async function create(data: BrandCreateData, actor: Actor) {
 
 export async function update(id: string, data: BrandUpdateData, actor: Actor) {
   const current = await prisma.brand.findUniqueOrThrow({ where: { id }, select: { branchId: true } });
-  assertCatalogRow(actor, current.branchId);
+  assertCatalogRow(actor, current.branchId, { store: true });
   const { branchId: _ignored, ...changes } = data;
   return prisma.$transaction(async (tx) => {
     const row = await tx.brand.update({ where: { id }, data: changes, select });

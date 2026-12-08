@@ -56,7 +56,7 @@ export async function list(query: ModelListQuery, actor: Actor) {
 
 export async function create(data: ModelCreateData, actor: Actor) {
   const brand = await prisma.brand.findUniqueOrThrow({ where: { id: data.brandId }, select: { branchId: true } });
-  assertCatalogRow(actor, brand.branchId);
+  assertCatalogRow(actor, brand.branchId, { store: true });
   return prisma.$transaction(async (tx) => {
     const row = await tx.deviceModel.create({ data, select });
     await recordAudit(
@@ -68,7 +68,7 @@ export async function create(data: ModelCreateData, actor: Actor) {
 }
 
 export async function bulkImport(data: ModelBulkImportData, actor: Actor): Promise<ModelBulkImportResultDto> {
-  const branchId = writeCatalogBranch(actor, data.branchId);
+  const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
 
   return prisma.$transaction(async (tx) => {
     let brands = await tx.brand.findMany({
@@ -127,10 +127,10 @@ export async function bulkImport(data: ModelBulkImportData, actor: Actor): Promi
 
 export async function update(id: string, data: ModelUpdateData, actor: Actor) {
   const current = await prisma.deviceModel.findUniqueOrThrow({ where: { id }, select: { brand: { select: { branchId: true } } } });
-  assertCatalogRow(actor, current.brand.branchId);
+  assertCatalogRow(actor, current.brand.branchId, { store: true });
   if (data.brandId) {
     const target = await prisma.brand.findUniqueOrThrow({ where: { id: data.brandId }, select: { branchId: true } });
-    assertCatalogRow(actor, target.branchId);
+    assertCatalogRow(actor, target.branchId, { store: true });
   }
   return prisma.$transaction(async (tx) => {
     const row = await tx.deviceModel.update({ where: { id }, data, select });

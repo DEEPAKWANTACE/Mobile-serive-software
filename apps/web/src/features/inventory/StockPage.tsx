@@ -188,7 +188,7 @@ function AdjustmentRequestsPanel({ branchId, canApprove }: { branchId: string; c
   );
 }
 
-function StockForm({ kind, part: initial, branchId, requestOnly, onDone }: { kind: 'receive' | 'adjust'; part?: StockRowDto['part']; branchId: string; requestOnly?: boolean; onDone: () => void }) {
+export function StockForm({ kind, part: initial, branchId, requestOnly, onDone }: { kind: 'receive' | 'adjust'; part?: StockRowDto['part']; branchId: string; requestOnly?: boolean; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [part, setPart] = useState<{ id: string; code: string; name: string } | null>(initial ?? null);
   const [quantity, setQuantity] = useState('');

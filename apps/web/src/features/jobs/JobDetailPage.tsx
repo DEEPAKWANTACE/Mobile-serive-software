@@ -49,6 +49,7 @@ import { uploadJobPhotos, useJob, useJobHistory } from './api';
 import { JobStatusBadge } from './JobStatusBadge';
 import { PhotoPicker } from './PhotoPicker';
 import { StockPartsCard } from './StockPartsCard';
+import { QuotedPartsCard } from './QuotedPartsCard';
 import { DeliverJobDialog } from './DeliverJobDialog';
 import { Combobox } from '@/components/ui/Combobox';
 import { JobCallsCard } from '@/features/calling/JobCallsCard';
@@ -329,10 +330,12 @@ export function JobDetailPage() {
               </button>
             )}
             <JobInfo job={job} readOnly={readOnlyViewer} />
+            <QuotedPartsCard job={job} />
           </>
         )}
         {activeTab === 'work' && (
           <>
+            {job.quotedParts.length > 0 && <QuotedPartsCard job={job} />}
             <StockPartsCard job={job} />
             <WorkPanel job={job} />
           </>
@@ -1027,6 +1030,10 @@ function describe(entry: JobHistoryEntryDto) {
       return meta.estimatedAmount != null
         ? `Job sheet created — estimate ${formatCurrency(Number(meta.estimatedAmount))}`
         : 'Job sheet created';
+    case 'job.quoted_parts_updated': {
+      const to = Array.isArray(meta.to) ? (meta.to as string[]) : [];
+      return to.length ? `Spare parts on job sheet: ${to.join(', ')}` : 'Spare parts removed from job sheet';
+    }
     case 'job.photos_added': {
       const kind = meta.kind as PhotoKind | undefined;
       const count = Number(meta.count ?? 0);

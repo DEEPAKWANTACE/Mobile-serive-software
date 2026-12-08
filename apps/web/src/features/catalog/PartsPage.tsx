@@ -78,7 +78,14 @@ export function PartsPage() {
   );
 }
 
-function PartForm({ part, branchId: scopeBranch, scope, onDone }: { part?: PartDto; branchId: string | null; scope: { scope: string; branchId?: string }; onDone: () => void }) {
+export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone }: {
+  part?: PartDto;
+  branchId: string | null;
+  scope: { scope: string; branchId?: string };
+  /** Brand and model to start a new part with (Parts Catalogue). */
+  defaults?: { brandId: string | null; deviceModelId: string | null };
+  onDone: () => void;
+}) {
   const save = useSave<PartCreateData>('parts');
   const { items: brands } = useOptions<BrandDto>('brands', scope);
   const { register, handleSubmit, watch, setValue, setError, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
@@ -90,8 +97,8 @@ function PartForm({ part, branchId: scopeBranch, scope, onDone }: { part?: PartD
       subcategory: part?.subcategory ?? '',
       color: part?.color ?? '',
       branchId: scopeBranch,
-      brandId: part?.brand?.id ?? null,
-      deviceModelId: part?.model?.id ?? null,
+      brandId: part ? (part.brand?.id ?? null) : (defaults?.brandId ?? null),
+      deviceModelId: part ? (part.model?.id ?? null) : (defaults?.deviceModelId ?? null),
       sellingPrice: part?.sellingPrice ?? ('' as unknown as number),
       branchSalePrice: part?.branchSalePrice ?? ('' as unknown as number),
       costPrice: part?.costPrice ?? ('' as unknown as number),

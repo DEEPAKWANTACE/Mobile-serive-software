@@ -15,16 +15,16 @@ import * as controller from './models.controller.ts';
 export const modelRoutes = Router();
 
 modelRoutes.get('/', validate({ query: modelListQuerySchema }), controller.list);
-modelRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER), validate({ body: modelCreateSchema }), controller.create);
+modelRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ body: modelCreateSchema }), controller.create);
 modelRoutes.post(
   '/bulk-import',
-  authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER),
+  authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER),
   validate({ body: modelBulkImportSchema }),
   controller.bulkImport,
 );
 modelRoutes.patch(
   '/:id',
-  authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER),
+  authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER),
   validate({ params: idParamSchema, body: modelUpdateSchema }),
   controller.update,
 );

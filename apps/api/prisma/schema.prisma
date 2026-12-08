@@ -536,6 +536,7 @@ model Job {
   deadRiskApprovedBy User?                 @relation("JobDeadRiskApprovedBy", fields: [deadRiskApprovedById], references: [id])
   estimateLines      JobEstimateLine[]
   estimateOptions    JobEstimateOption[]
+  quotedParts        JobQuotedPart[]
   devices            JobDevice[]
   diagnosisFindings  JobDiagnosisFinding[]
   faults             JobFault[]
@@ -850,6 +851,28 @@ model JobEstimateLine {
   @@map("job_estimate_lines")
 }
 
+/// Spare part picked for the phone's model when the job sheet is made (or later by the counter). It is a quote shown
+/// on the job and its printed copy: it does not touch stock. Parts really used are estimate lines with a part.
+model JobQuotedPart {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  partId    String   @map("part_id") @db.Uuid
+  /// Code, name, colour and price as they were when the part was picked.
+  code      String
+  name      String
+  color     String?
+  unitPrice Decimal  @map("unit_price") @db.Decimal(10, 2)
+  quantity  Int      @default(1)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  part Part @relation(fields: [partId], references: [id])
+
+  @@index([jobId])
+  @@map("job_quoted_parts")
+}
+
 /// Engineer proposed estimate options (e.g. Option A: Screen only, Option B: Screen + Battery).
 model JobEstimateOption {
   id          String   @id @default(uuid(7)) @db.Uuid
@@ -923,6 +946,7 @@ model Part {
   movements          StockMovement[]
   jobParts           JobPart[]
   estimateLines      JobEstimateLine[]
+  quotedParts        JobQuotedPart[]
   branch             Branch?                  @relation(fields: [branchId], references: [id])
   billItems          PurchaseBillItem[]
   adjustmentRequests StockAdjustmentRequest[]

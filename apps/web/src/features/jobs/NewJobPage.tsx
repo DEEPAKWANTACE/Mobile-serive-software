@@ -43,6 +43,7 @@ import { PhotoPicker } from './PhotoPicker';
 import { useAuth } from '@/features/auth/auth-context';
 import { DeadlinePicker } from './DeadlinePicker';
 import { AreaPicker, useBranchArea, type Area } from '@/features/geo/AreaPicker';
+import { QuotedPartsEditor, quotedTotal, type QuotedPick } from './QuotedPartsEditor';
 
 type IntakeKind = Exclude<PhotoKind, 'RWR'>;
 const emptyPhotos = (): Record<IntakeKind, File[]> => ({ CUSTOMER: [], ID_PROOF: [], DEVICE: [], PHYSICAL_CONDITION: [] });
@@ -96,6 +97,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [manualDevice, setManualDevice] = useState(false);
   const [manualProblem, setManualProblem] = useState(false);
   const [extraDevices, setExtraDevices] = useState<ExtraDeviceDraft[]>([]);
+  const [quotedParts, setQuotedParts] = useState<QuotedPick[]>([]);
 
   const { register, control, handleSubmit, watch, setValue, getValues, setError, formState: { errors } } = useForm<
     JobCreateInput,
@@ -248,11 +250,18 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
     setValue('faults', (watch('faults') ?? []).map((f) => ({ faultId: f.faultId, priceId: null })));
   }, [modelId, setValue, watch]);
+  // Parts belong to one model: a different phone starts with an empty parts list.
+  useEffect(() => {
+    setQuotedParts([]);
+  }, [modelId, manualDevice, jobType]);
 
   const faultById = new Map(faults.map((f) => [f.id, f]));
   const needsIdProof = selectedFaults.map((f) => faultById.get(f.faultId)).filter((f) => f?.requiresIdProof);
   const priceOf = (priceId?: string | null) => (prices.data ?? []).find((p) => p.id === priceId)?.price;
-  const pricedTotal = selectedFaults.reduce((sum, f) => sum + (priceOf(f.priceId) ?? 0), 0);
+  const faultsTotal = selectedFaults.reduce((sum, f) => sum + (priceOf(f.priceId) ?? 0), 0);
+  const partsTotal = quotedTotal(quotedParts);
+  const pricedTotal = faultsTotal + partsTotal;
+  const modelLabel = [brands.find((b) => b.id === brandId)?.name, models.find((m) => m.id === modelId)?.name].filter(Boolean).join(' ');
   const unpricedCount = selectedFaults.filter((f) => priceOf(f.priceId) === undefined).length;
 
   const submit = useMutation({
@@ -328,6 +337,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
     };
     submit.mutate({
       ...data,
+      quotedParts: quotedParts.map((p) => ({ partId: p.partId, quantity: p.quantity })),
       devices: parsedExtras.length ? [primaryDevice, ...parsedExtras] : undefined,
       advance: advanceAmount > 0 ? { amount: advanceAmount, mode: advance.mode, reference: advance.reference.trim() || null } : null,
     });
@@ -519,6 +529,21 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
       </Card>
 
+      {jobType === 'MOBILE' && (
+        <Card
+          title={modelId && !manualDevice ? `Spare parts for ${modelLabel || 'this model'}` : 'Spare parts'}
+          subtitle="Part name, code, stock and price. Parts you add print on the job sheet; stock is not reduced."
+        >
+          <QuotedPartsEditor
+            modelId={manualDevice ? null : (modelId || null)}
+            modelLabel={modelLabel}
+            branchId={formBranch}
+            value={quotedParts}
+            onChange={setQuotedParts}
+          />
+        </Card>
+      )}
+
       {!extraDevices.length ? (
         <div className="theme-panel flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-2.5 ring-1 ring-slate-200/80">
           <span className="text-sm text-slate-600">More items from the same customer?</span>
@@ -601,10 +626,10 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
         {errors.faults && <p data-field-error className="mt-1 text-xs text-red-600">{errors.faults.message ?? errors.faults.root?.message}</p>}
         {errors.manualFault && <p data-field-error className="mt-1 text-xs text-red-600">{errors.manualFault.message}</p>}
 
-        {selectedFaults.length > 0 && (
+        {(selectedFaults.length > 0 || partsTotal > 0) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-50 px-4 py-3">
             <span className="text-sm text-slate-600">
-              Estimated amount{unpricedCount > 0 && ` (${unpricedCount} fault${unpricedCount === 1 ? '' : 's'} to be checked by engineer)`}
+              Estimated amount{partsTotal > 0 && ` (incl. parts ${formatCurrency(partsTotal)})`}{unpricedCount > 0 && ` (${unpricedCount} fault${unpricedCount === 1 ? '' : 's'} to be checked by engineer)`}
             </span>
             <span className="text-lg font-semibold">{pricedTotal > 0 ? formatCurrency(pricedTotal) : 'To be decided'}</span>
           </div>

@@ -76,7 +76,7 @@ async function assertModelMatchesBrand(data: { brandId?: string | null; deviceMo
 
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
-  const branchId = writeCatalogBranch(actor, data.branchId);
+  const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
   const { branchId: _ignored, ...fields } = data;
   return prisma.$transaction(async (tx) => {
     const row = await tx.part.create({ data: { ...fields, branchId }, select: partSelect });
@@ -91,7 +91,7 @@ export async function create(data: PartCreateData, actor: Actor) {
 export async function update(id: string, data: PartUpdateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const current = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true, category: true, name: true, color: true } });
-  assertCatalogRow(actor, current.branchId);
+  assertCatalogRow(actor, current.branchId, { store: true });
   const nextCategory = data.category !== undefined ? data.category : current.category;
   const nextName = data.name !== undefined ? data.name : current.name;
   const nextColor = data.color !== undefined ? data.color : current.color;

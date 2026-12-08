@@ -36,5 +36,5 @@ partRoutes.get('/in-stock', validate({ query: partStockQuerySchema }), async (re
 partRoutes.get('/cco-stock', validate({ query: partListQuerySchema }), async (req, res) => {
   res.json(await partsService.ccoCatalogStock(res.locals.query as PartListQuery, actorOf(req)));
 });
-partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER), validate({ body: partCreateSchema }), controller.create);
-partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);
+partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ body: partCreateSchema }), controller.create);
+partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);

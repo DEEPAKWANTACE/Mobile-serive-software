@@ -30,7 +30,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: 'Operations',
     items: [
       { label: 'New Job Sheet', to: '/jobs/new', roles: [ROLES.CCO] },
-      { label: 'Spare Parts & Rates', to: '/inventory/lookup', roles: [ROLES.CCO] },
+      { label: 'Parts Catalogue', to: '/parts-catalogue' },
       { label: 'RWR & Cancellation', to: '/rwr', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
       { label: 'L4 Transfers', to: '/l4', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO] },
       { label: 'Customer Calling', to: '/calling', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS] },
@@ -48,7 +48,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: 'Fault Categories', to: '/catalog/fault-categories', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
       { label: 'Faults / Problems', to: '/catalog/faults', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
       { label: 'Repair Pricing', to: '/catalog/pricing', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
-      { label: 'Spare Parts', to: '/catalog/parts', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER] },
+      { label: 'Spare Parts', to: '/catalog/parts', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER, ROLES.STOREKEEPER] },
     ],
   },
   {

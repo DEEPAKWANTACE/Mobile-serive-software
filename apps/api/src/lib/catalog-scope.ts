@@ -12,14 +12,22 @@ export function catalogWhere(actor: Actor, query: CatalogListQuery): { OR?: { br
   return branchId ? { OR: [{ branchId: null }, { branchId }] } : { branchId: null };
 }
 
-export function writeCatalogBranch(actor: Actor, requested?: string | null) {
+/** `store`: the list is one the branch storekeeper keeps too (brands, models, spare parts). */
+type Options = { store?: boolean };
+
+const editsBranchList = (actor: Actor, { store }: Options) =>
+  actor.role === ROLES.BRANCH_MANAGER || (store === true && actor.role === ROLES.STOREKEEPER);
+
+export function writeCatalogBranch(actor: Actor, requested?: string | null, options: Options = {}) {
   if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.CENTRAL_STOREKEEPER) return requested ?? null;
-  if (actor.role === ROLES.BRANCH_MANAGER && actor.branchId) return actor.branchId;
-  throw HttpError.forbidden('Only Super Admin, Central Storekeeper, or Branch Manager can edit this list');
+  if (editsBranchList(actor, options) && actor.branchId) return actor.branchId;
+  throw HttpError.forbidden(options.store
+    ? 'Only Super Admin, a storekeeper or the Branch Manager can edit this list'
+    : 'Only Super Admin, Central Storekeeper, or Branch Manager can edit this list');
 }
 
-export function assertCatalogRow(actor: Actor, rowBranchId: string | null) {
+export function assertCatalogRow(actor: Actor, rowBranchId: string | null, options: Options = {}) {
   if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.CENTRAL_STOREKEEPER) return;
-  if (actor.role === ROLES.BRANCH_MANAGER && actor.branchId === rowBranchId && rowBranchId !== null) return;
+  if (editsBranchList(actor, options) && actor.branchId === rowBranchId && rowBranchId !== null) return;
   throw HttpError.forbidden('You can edit only your branch list');
 }

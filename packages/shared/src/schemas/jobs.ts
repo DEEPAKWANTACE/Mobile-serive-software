@@ -255,6 +255,17 @@ const serialField = optionalText(30).refine((v) => !v || /^[A-Za-z0-9-]{4,30}$/.
 
 const reportedFaultSchema = z.object({ faultId: z.uuid(), priceId: z.uuid().nullish() });
 
+/** Spare parts picked for the phone's model on the job sheet. A quote: stock is not touched. */
+export const quotedPartsSchema = z
+  .array(z.object({ partId: z.uuid('Select a part'), quantity: z.coerce.number().int().min(1, 'At least 1').max(20, 'At most 20') }))
+  .max(30, 'At most 30 parts')
+  .refine((p) => new Set(p.map((x) => x.partId)).size === p.length, 'Part added twice');
+export type QuotedPartInput = z.input<typeof quotedPartsSchema>[number];
+
+/** Replace the parts quoted on a job (counter, before delivery). */
+export const jobQuotedPartsSchema = z.object({ parts: quotedPartsSchema });
+export type JobQuotedPartsData = z.output<typeof jobQuotedPartsSchema>;
+
 /** One phone or accessory received under a job sheet. */
 export const jobDeviceSchema = z
   .object({
@@ -331,6 +342,8 @@ export const jobCreateSchema = z
     physicalConditionRemark: optionalText(1000),
     /** New multi-device shape. When omitted, the legacy top-level device fields are used. */
     devices: z.array(jobDeviceSchema).min(1, 'Add at least one device').max(10, 'At most 10 devices per job sheet').optional(),
+    /** Spare parts picked from the chosen model's list (code, stock and price shown at intake). */
+    quotedParts: quotedPartsSchema.default([]),
     /** A loaner phone is lent to the customer; its brand and model are then compulsory. */
     loanerPhone: z.boolean().default(false),
     loanerBrandId: z.uuid('Select the loaner phone brand').nullish(),
@@ -867,6 +880,18 @@ export type JobDeviceDto = {
   faults: { id: string; name: string; priceLabel: string | null; price: number | null }[];
 };
 
+export type JobQuotedPartDto = {
+  id: string;
+  partId: string;
+  code: string;
+  name: string;
+  color: string | null;
+  quantity: number;
+  unitPrice: number;
+  /** Stock now at the branch that has the phone. */
+  stock: number;
+};
+
 /** Loaner phone lent to the customer for this job. */
 export type LoanerPhoneDto = { brand: string; model: string; returnedAt: string | null };
 
@@ -964,6 +989,8 @@ export type JobDto = {
     amount: number;
   }[];
   estimateOptions: JobEstimateOptionDto[];
+  /** Parts picked for the model on the job sheet (a quote; stock is the job's current branch, live). */
+  quotedParts: JobQuotedPartDto[];
   photos: JobPhotoDto[];
   /** Earlier job sheet this one repeats, and later repeats of this one. */
   repeatOf: { id: string; jobNumber: string } | null;

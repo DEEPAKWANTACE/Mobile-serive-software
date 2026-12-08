@@ -1,0 +1,322 @@
+import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Pencil, Plus, Search } from 'lucide-react';
+import { ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
+import { Button } from '@/components/ui/Button';
+import { DataTable, type Column } from '@/components/ui/DataTable';
+import { Field, inputClass } from '@/components/ui/Field';
+import { FormActions } from '@/components/ui/FormActions';
+import { Modal } from '@/components/ui/Modal';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { useAuth } from '@/features/auth/auth-context';
+import { StockForm } from '@/features/inventory/StockPage';
+import { useStoreBranch } from '@/features/inventory/useStoreBranch';
+import { StockBadge } from '@/features/jobs/QuotedPartsEditor';
+import { api, ApiError } from '@/lib/api-client';
+import { toQueryString, useList, useSave } from '@/lib/crud';
+import { formatCurrency } from '@/lib/format';
+import { PartForm } from './PartsPage';
+
+type Dialog =
+  | { kind: 'brand'; brand?: BrandDto }
+  | { kind: 'model'; model?: ModelDto }
+  | { kind: 'part'; part?: PartDto }
+  | { kind: 'receive' | 'adjust'; part: PartLookupDto }
+  | null;
+
+/**
+ * Brand → Model → Parts: each part with its name, code, stock and price. Everyone can look things up;
+ * storekeepers (and managers) add and change brands, models and parts, and stock in / adjust.
+ */
+export function PartsCatalogPage() {
+  const { user } = useAuth();
+  const role = user?.role;
+  const { branchId, picker, isCentral, viewingOther } = useStoreBranch();
+  const isGlobalEditor = role === ROLES.SUPER_ADMIN || role === ROLES.CENTRAL_STOREKEEPER;
+  const canEdit = isGlobalEditor || role === ROLES.BRANCH_MANAGER || role === ROLES.STOREKEEPER;
+  /** Branch staff change only their own branch's rows; the shared defaults stay with Super Admin / Central. */
+  const canEditRow = (row: { isGlobal: boolean; branchId: string | null }) =>
+    canEdit && (isGlobalEditor || (!row.isGlobal && row.branchId === user?.branch?.id));
+  const isStore = !!role && STORE_ROLES.includes(role) && !viewingOther && !!branchId;
+  const isBranchStorekeeper = role === ROLES.STOREKEEPER;
+
+  const [brandId, setBrandId] = useState('');
+  const [modelId, setModelId] = useState('');
+  const [brandSearch, setBrandSearch] = useState('');
+  const [modelSearch, setModelSearch] = useState('');
+  const [partSearch, setPartSearch] = useState('');
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const scope = { branchId: branchId || undefined };
+
+  const brands = useList<BrandDto>('brands', { isActive: true, pageSize: 200, search: brandSearch.trim() || undefined, ...scope });
+  const models = useList<ModelDto>('models', { isActive: true, pageSize: 200, brandId, search: modelSearch.trim() || undefined, ...scope }, { enabled: !!brandId });
+  const brand = brands.data?.items.find((b) => b.id === brandId);
+  const model = models.data?.items.find((m) => m.id === modelId);
+  const term = partSearch.trim();
+  const parts = useQuery({
+    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term],
+    queryFn: () =>
+      api.get<Paginated<PartLookupDto>>(`/parts/cco-stock?${toQueryString({
+        pageSize: 200,
+        branchId: branchId || undefined,
+        brandId: brandId || undefined,
+        deviceModelId: modelId || undefined,
+        search: term || undefined,
+      })}`),
+    enabled: !!modelId || term.length > 0,
+  });
+
+  const columns: Column<PartLookupDto>[] = [
+    { header: 'Code', cell: (p) => <span className="font-mono text-xs font-semibold">{p.code}</span> },
+    {
+      header: 'Part name',
+      cell: (p) => (
+        <span>
+          <span className="font-medium text-slate-900">{p.name}</span>
+          {p.color && <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{p.color}</span>}
+          {(p.category || p.subcategory) && <span className="block text-xs text-slate-500">{[p.category, p.subcategory].filter(Boolean).join(' › ')}</span>}
+          {!modelId && <span className="block text-xs text-slate-500">{[p.brand?.name, p.model?.name].filter(Boolean).join(' ') || 'Any phone'}</span>}
+        </span>
+      ),
+    },
+    { header: 'Stock', className: 'text-right', cell: (p) => <StockBadge qty={p.stock} reorderLevel={p.reorderLevel} /> },
+    { header: 'Price', className: 'text-right', cell: (p) => <span className="font-semibold text-brand-700">{formatCurrency(p.sellingPrice)}</span> },
+    ...(canEdit || isStore
+      ? [{
+          header: '',
+          className: 'text-right',
+          cell: (p: PartLookupDto) => (
+            <div className="flex justify-end gap-3 whitespace-nowrap">
+              {isStore && !isBranchStorekeeper && <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: p })}>Stock in</Button>}
+              {isStore && <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: p })}>{isBranchStorekeeper ? 'Request adjust' : 'Adjust'}</Button>}
+              {canEditRow(p) && <Button variant="link" onClick={() => setDialog({ kind: 'part', part: p })}>Edit</Button>}
+            </div>
+          ),
+        } satisfies Column<PartLookupDto>]
+      : []),
+  ];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Parts Catalogue"
+        description="Brand → Model → Parts, with part name, code, stock and price"
+        actions={picker}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-[15rem_15rem_minmax(0,1fr)]">
+        <Pane
+          title="Brands"
+          search={brandSearch}
+          onSearch={setBrandSearch}
+          onAdd={canEdit ? () => setDialog({ kind: 'brand' }) : undefined}
+          loading={brands.isLoading}
+          empty="No brands"
+        >
+          {brands.data?.items.map((b) => (
+            <ListButton
+              key={b.id}
+              active={b.id === brandId}
+              onClick={() => (setBrandId(b.id), setModelId(''), setModelSearch(''))}
+              onEdit={canEditRow(b) ? () => setDialog({ kind: 'brand', brand: b }) : undefined}
+              hint={`${b.modelCount}`}
+            >
+              {b.name}
+            </ListButton>
+          ))}
+        </Pane>
+
+        <Pane
+          title={brand ? `${brand.name} models` : 'Models'}
+          search={modelSearch}
+          onSearch={setModelSearch}
+          onAdd={brand && canEditRow(brand) ? () => setDialog({ kind: 'model' }) : undefined}
+          loading={!!brandId && models.isLoading}
+          empty={brandId ? 'No models' : 'Pick a brand'}
+        >
+          {brandId && models.data?.items.map((m) => (
+            <ListButton
+              key={m.id}
+              active={m.id === modelId}
+              onClick={() => setModelId(m.id)}
+              onEdit={canEditRow(m) ? () => setDialog({ kind: 'model', model: m }) : undefined}
+            >
+              {m.name}
+            </ListButton>
+          ))}
+        </Pane>
+
+        <section className="theme-panel min-w-0 rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-slate-900">
+              {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : 'Parts'}
+              {parts.data && <span className="ml-1.5 text-sm font-normal text-slate-500">({parts.data.total})</span>}
+            </h2>
+            {canEdit && (
+              <Button size="sm" onClick={() => setDialog({ kind: 'part' })}>
+                <Plus className="size-4" aria-hidden /> Add part{model ? ` for ${model.name}` : ''}
+              </Button>
+            )}
+          </div>
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input
+              value={partSearch}
+              onChange={(e) => setPartSearch(e.target.value)}
+              placeholder={model ? `Search ${model.name} parts by name, code or colour` : 'Search any part by name, code or colour'}
+              aria-label="Search parts"
+              className={`${inputClass} pl-8!`}
+            />
+          </div>
+          {!modelId && !term ? (
+            <p className="py-6 text-center text-sm text-slate-500">Pick a brand and a model to see its parts, or search above.</p>
+          ) : (
+            <DataTable
+              columns={columns}
+              rows={parts.data?.items}
+              rowKey={(p) => p.id}
+              isLoading={parts.isLoading}
+              emptyMessage={term ? 'No part matches your search' : 'No parts for this model yet'}
+            />
+          )}
+        </section>
+      </div>
+
+      <Modal open={dialog?.kind === 'brand'} onClose={() => setDialog(null)} title={dialog?.kind === 'brand' && dialog.brand ? 'Edit brand' : 'Add brand'} size="sm">
+        {dialog?.kind === 'brand' && (
+          <NameForm
+            resource="brands"
+            id={dialog.brand?.id}
+            initial={dialog.brand?.name ?? ''}
+            label="Brand name"
+            extra={{}}
+            onDone={(id) => (setDialog(null), id && !dialog.brand && (setBrandId(id), setModelId('')))}
+          />
+        )}
+      </Modal>
+      <Modal open={dialog?.kind === 'model'} onClose={() => setDialog(null)} title={dialog?.kind === 'model' && dialog.model ? 'Edit model' : `Add ${brand?.name ?? ''} model`} size="sm">
+        {dialog?.kind === 'model' && (
+          <NameForm
+            resource="models"
+            id={dialog.model?.id}
+            initial={dialog.model?.name ?? ''}
+            label="Model name"
+            extra={dialog.model ? {} : { brandId }}
+            onDone={(id) => (setDialog(null), id && !dialog.model && setModelId(id))}
+          />
+        )}
+      </Modal>
+      <Modal open={dialog?.kind === 'part'} onClose={() => setDialog(null)} title={dialog?.kind === 'part' && dialog.part ? 'Edit part' : 'Add part'} size="lg">
+        {dialog?.kind === 'part' && (
+          <PartForm
+            part={dialog.part}
+            branchId={null}
+            scope={isGlobalEditor ? { scope: 'global' } : { scope: 'effective' }}
+            defaults={{ brandId: brandId || null, deviceModelId: modelId || null }}
+            onDone={() => setDialog(null)}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={dialog?.kind === 'receive' || dialog?.kind === 'adjust'}
+        onClose={() => setDialog(null)}
+        title={dialog?.kind === 'adjust' ? (isBranchStorekeeper ? 'Request stock adjustment' : 'Adjust stock') : isCentral ? 'Stock in (Central Store)' : 'Stock in'}
+        size="sm"
+      >
+        {(dialog?.kind === 'receive' || dialog?.kind === 'adjust') && (
+          <StockForm kind={dialog.kind} part={{ ...dialog.part, brand: dialog.part.brand?.name ?? null, model: dialog.part.model?.name ?? null }} branchId={branchId} requestOnly={isBranchStorekeeper} onDone={() => setDialog(null)} />
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
+  title: string;
+  search: string;
+  onSearch: (v: string) => void;
+  onAdd?: () => void;
+  loading: boolean;
+  empty: string;
+  children: ReactNode;
+}) {
+  const items = Array.isArray(children) ? children.filter(Boolean) : children ? [children] : [];
+  return (
+    <section className="theme-panel flex min-w-0 flex-col rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="truncate font-semibold text-slate-900">{title}</h2>
+        {onAdd && (
+          <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+            <Plus className="size-3.5" aria-hidden /> Add
+          </button>
+        )}
+      </div>
+      <input value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search" aria-label={`Search ${title}`} className={`${inputClass} mb-2 py-1.5!`} />
+      <div className="-mx-1 max-h-[22rem] overflow-y-auto px-1 lg:max-h-[60vh]">
+        {loading ? <p className="py-3 text-sm text-slate-500">Loading…</p> : items.length ? <ul className="space-y-0.5">{children}</ul> : <p className="py-3 text-sm text-slate-500">{empty}</p>}
+      </div>
+    </section>
+  );
+}
+
+function ListButton({ active, onClick, onEdit, hint, children }: { active: boolean; onClick: () => void; onEdit?: () => void; hint?: string; children: ReactNode }) {
+  return (
+    <li className="group flex items-center gap-1">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm ${active ? 'bg-brand-600 font-semibold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+      >
+        <span className="truncate">{children}</span>
+        {hint && <span className={`text-xs ${active ? 'text-white/80' : 'text-slate-400'}`}>{hint}</span>}
+      </button>
+      {onEdit && (
+        <button type="button" onClick={onEdit} aria-label="Edit" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <Pencil className="size-3.5" aria-hidden />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** Add or rename a brand / model. Calls `onDone` with the new row's id after an add. */
+function NameForm({ resource, id, initial, label, extra, onDone }: {
+  resource: 'brands' | 'models';
+  id?: string;
+  initial: string;
+  label: string;
+  extra: Record<string, string>;
+  onDone: (newId?: string) => void;
+}) {
+  const save = useSave<Record<string, string>, { id: string }>(resource);
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<string>();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(
+          { id, data: { ...extra, name } },
+          {
+            onSuccess: (row) => {
+              toast.success(id ? 'Saved' : `${name.trim()} added`);
+              onDone(id ? undefined : row.id);
+            },
+            onError: (err) => {
+              const d = err instanceof ApiError ? (err.details as Record<string, string[]> | undefined) : undefined;
+              setError(d?.name?.[0] ?? err.message);
+            },
+          },
+        );
+      }}
+      className="space-y-4"
+    >
+      <Field label={label} required error={error}>
+        <input value={name} onChange={(e) => (setName(e.target.value), setError(undefined))} autoFocus className={inputClass} />
+      </Field>
+      <FormActions onCancel={() => onDone()} loading={save.isPending} />
+    </form>
+  );
+}

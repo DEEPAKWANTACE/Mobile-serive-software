@@ -37,6 +37,6 @@ export function makeTestJob(): JobDto {
     location: 'BRANCH' as JobDto['location'], movements: [],
     deliveredAt: null, deliveredTo: null, deliveryNote: null, deliveredBy: null, invoice: null,
     sparePart: null, spareRequestedAt: null, spareAvailableAt: null, spareAvailableNote: null, rwrReason: null, rwrNote: null, rwrAt: null,
-    warrantyPeriod: null, warrantyTerms: null, pendingTransfer: null, parts: [], estimateLines: [], estimateOptions: [], photos: [], repeatOf: null, repeats: [], loaner: null, cancelRequest: null,
+    warrantyPeriod: null, warrantyTerms: null, pendingTransfer: null, parts: [], estimateLines: [], estimateOptions: [], quotedParts: [{ id: 'test-qp', partId: 'test-part', code: '105', name: 'Display Combo', color: 'Black', quantity: 1, unitPrice: 1800, stock: 3 }], photos: [], repeatOf: null, repeats: [], loaner: null, cancelRequest: null,
   };
 }

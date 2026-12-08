@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { ROLES } from '@msm/shared';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -43,7 +43,7 @@ import { PurchaseBillsPage } from '@/features/purchase/PurchaseBillsPage';
 import { SupplyReportPage } from '@/features/purchase/SupplyReportPage';
 import { AreaStatsPage } from '@/features/reports/AreaStatsPage';
 import { InventoryReportsPage } from '@/features/reports/InventoryReportsPage';
-import { CcoInventoryPage } from '@/features/inventory/CcoInventoryPage';
+import { PartsCatalogPage } from '@/features/catalog/PartsCatalogPage';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -99,13 +99,12 @@ export const router = createBrowserRouter([
             ],
           },
           {
-            element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER]} />,
+            element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER, ROLES.STOREKEEPER]} />,
             children: [{ path: 'catalog/parts', element: <PartsPage /> }],
           },
-          {
-            element: <RequireAuth roles={[ROLES.CCO]} />,
-            children: [{ path: 'inventory/lookup', element: <CcoInventoryPage /> }],
-          },
+          // Brand → Model → Parts (name, code, stock, price): every role looks up; store staff keep it.
+          { path: 'parts-catalogue', element: <PartsCatalogPage /> },
+          { path: 'inventory/lookup', element: <Navigate to="/parts-catalogue" replace /> },
           {
             element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS]} />,
             children: [

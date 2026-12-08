@@ -11,7 +11,7 @@ export const brandRoutes = Router();
 
 // Readable by all signed-in users (job sheet dropdowns); only Super Admin can change.
 brandRoutes.get('/', validate({ query: catalogListQuerySchema }), controller.list);
-brandRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER), validate({ body: brandCreateSchema }), controller.create);
+brandRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ body: brandCreateSchema }), controller.create);
 // Super Admin: move a branch's brand list (with models) into the global defaults used by every branch.
 brandRoutes.post('/make-global', authorize(ROLES.SUPER_ADMIN), validate({ body: z.object({ branchId: z.uuid() }) }), async (req, res) => {
   res.json(await service.makeGlobal({ branchId: req.body.branchId }, actorOf(req)));
@@ -21,7 +21,7 @@ brandRoutes.post('/:id/make-global', authorize(ROLES.SUPER_ADMIN), validate({ pa
 });
 brandRoutes.patch(
   '/:id',
-  authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER),
+  authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER),
   validate({ params: idParamSchema, body: brandUpdateSchema }),
   controller.update,
 );

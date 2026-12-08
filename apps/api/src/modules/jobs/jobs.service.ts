@@ -46,6 +46,7 @@ import { nextJobNumber, publicJobNumber } from './job-number.ts';
 import { encryptSecret, decryptSecret } from '../../lib/secret-box.ts';
 import { endAssignment, recordStatus, startAssignment } from './history.ts';
 import { resolveJobDevices } from './device-data.ts';
+import { quotedPartSelect, quotedPartsTotal, resolveQuotedParts, toQuotedPartDtos } from './quoted-parts.ts';
 
 const isEngineer = (actor: Actor) => actor.role === ROLES.ENGINEER;
 
@@ -227,11 +228,16 @@ export async function create(data: JobCreateData, photos: IncomingPhotos, actor:
       idProof: [`Aadhaar / ID proof photo is required for: ${resolvedDevices.requiresIdProofNames.join(', ')}`],
     });
   }
-  // A total typed by the counter wins; otherwise the sum of the chosen price options.
+  // Parts picked from the model's list: a quote, priced now; stock is untouched.
+  const quotedParts = await resolveQuotedParts(prisma, [branch.id], data.quotedParts);
+  const partsTotal = quotedPartsTotal(quotedParts);
+  // A total typed by the counter wins; otherwise the sum of the chosen price options and quoted parts.
   const estimatedAmount =
     data.totalAmount !== undefined && data.totalAmount !== null
       ? data.totalAmount
-      : resolvedDevices.estimatedAmount;
+      : partsTotal > 0
+        ? roundMoney((resolvedDevices.estimatedAmount ?? 0) + partsTotal)
+        : resolvedDevices.estimatedAmount;
 
   const loanerModelId = data.loanerPhone ? await findLoanerModel(branch.id, data.loanerBrandId!, data.loanerModelId!) : null;
   const engineer = data.engineerId ? await findBranchEngineer(branch.id, data.engineerId) : null;
@@ -252,6 +258,7 @@ export async function create(data: JobCreateData, photos: IncomingPhotos, actor:
     loanerPhone: _lp,
     loanerBrandId: _lb,
     loanerModelId: _lm,
+    quotedParts: _qp,
     ...jobFields
   } = data;
 
@@ -342,6 +349,7 @@ export async function create(data: JobCreateData, photos: IncomingPhotos, actor:
           ...(skipDiagnosis && estimatedAmount !== null && {
             estimateLines: { create: [{ description: 'Repair estimate', amount: estimatedAmount, sortOrder: 0 }] },
           }),
+          ...(quotedParts.length && { quotedParts: { create: quotedParts } }),
         },
         select: { id: true, jobNumber: true, status: true },
       });
@@ -356,6 +364,7 @@ export async function create(data: JobCreateData, photos: IncomingPhotos, actor:
       await audit('job.created', {
         jobNumber,
         estimatedAmount,
+        ...(quotedParts.length && { quotedParts: quotedParts.map((p) => `${p.code} ×${p.quantity}`) }),
         photos: prepared.reduce<Record<string, number>>((acc, p) => ({ ...acc, [p.kind]: (acc[p.kind] ?? 0) + 1 }), {}),
       });
       if (engineer) await audit('job.assigned', { engineer });
@@ -764,6 +773,7 @@ const detailSelect = {
     },
     orderBy: { sortOrder: 'asc' },
   },
+  quotedParts: { select: quotedPartSelect, orderBy: { sortOrder: 'asc' } },
   loanerReturnedAt: true,
   loanerModel: { select: { name: true, brand: { select: { name: true } } } },
   repeatOf: { select: { id: true, jobNumber: true } },
@@ -882,6 +892,7 @@ export async function get(id: string, actor: Actor): Promise<JobDto> {
     cancelRequestedAt,
     cancelRequestedBy,
     cancelRefundMode,
+    quotedParts,
     ...rest
   } = j;
   // Unlock code: counter staff of the job's branches, or the engineer working on it — never an offered-only engineer.
@@ -993,6 +1004,7 @@ export async function get(id: string, actor: Actor): Promise<JobDto> {
       createdAt: o.createdAt.toISOString(),
     })),
     parts: parts.map(toJobPartDto),
+    quotedParts: await toQuotedPartDtos(quotedParts, j.currentBranch.id),
     faults: faults.map((f) => ({ ...f.fault, priceLabel: f.priceLabel, price: f.price?.toNumber() ?? null })),
     payments: payments.map((p) => ({ ...p, amount: p.amount.toNumber(), createdAt: p.createdAt.toISOString() })),
     photos: visiblePhotos.map((p) => ({ ...p, createdAt: p.createdAt.toISOString() })),

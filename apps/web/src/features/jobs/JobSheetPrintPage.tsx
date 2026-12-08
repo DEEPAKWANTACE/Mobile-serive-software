@@ -183,6 +183,19 @@ function Sheet({ job, copy }: { job: JobDto; copy: 'customer' | 'office' }) {
         <div className="mb-1 font-semibold">Pattern:</div><PatternBoxes />
       </div>
     </div>
+    {job.quotedParts.length > 0 && (
+      <div className="border-b border-black py-2 print:shrink-0 print:py-1">
+        <div className="font-semibold">Spare parts</div>
+        <ul className="mt-0.5 text-[0.9em]">
+          {job.quotedParts.map((p) => (
+            <li key={p.id} className="flex justify-between gap-2">
+              <span className="min-w-0 break-words"><span className="font-mono">{p.code}</span> {p.name}{p.color ? ` · ${p.color}` : ''}{p.quantity > 1 ? ` × ${p.quantity}` : ''}</span>
+              <span className="whitespace-nowrap">{formatCurrency(p.unitPrice * p.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     {job.approvedAt && job.estimateLines.length > 0 ? (
       <div className="border-b border-black py-2 print:shrink-0 print:py-1">
         <div className="font-bold">Approved costing: {formatCurrency(job.approvedAmount ?? job.quotedAmount ?? 0)}</div>
