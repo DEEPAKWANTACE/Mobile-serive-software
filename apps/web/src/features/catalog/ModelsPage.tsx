@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -47,14 +47,6 @@ export function ModelsPage() {
   const columns: Column<ModelDto>[] = [
     { header: 'Brand', cell: (m) => m.brand.name },
     { header: 'Model', cell: (m) => <span className="font-medium">{m.name}</span> },
-    {
-      header: 'Prices set',
-      cell: (m) => (
-        <Link to={`/catalog/pricing?brandId=${m.brand.id}&modelId=${m.id}`} className="text-brand-600 hover:underline">
-          {m.priceCount === 0 ? 'Set prices' : `${m.priceCount} fault${m.priceCount === 1 ? '' : 's'}`}
-        </Link>
-      ),
-    },
     { header: 'Status', cell: (m) => <StatusBadge active={m.isActive} /> },
     {
       header: 'Actions',
