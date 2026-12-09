@@ -230,29 +230,33 @@ type ModelFormProps = { model?: ModelDto; defaultBrandId: string; brands: BrandD
 
 function ModelForm({ model, defaultBrandId, brands, onDone }: ModelFormProps) {
   const save = useSave<ModelCreateData>('models');
-  const { register, handleSubmit, setError, reset, getValues, formState: { errors } } = useForm<ModelCreateInput, unknown, ModelCreateData>({
+  const { register, handleSubmit, setError, reset, getValues, setFocus, formState: { errors } } = useForm<ModelCreateInput, unknown, ModelCreateData>({
     resolver: zodResolver(modelCreateSchema),
     defaultValues: { brandId: model?.brand.id ?? defaultBrandId, name: model?.name ?? '' },
   });
 
-  const submit = (addAnother: boolean) =>
-    handleSubmit((data) =>
+  const [pending, setPending] = useState<'save' | 'add-another'>('save');
+  const submit = (addAnother: boolean) => {
+    setPending(addAnother ? 'add-another' : 'save');
+    return handleSubmit((data) =>
       save.mutate(
         { id: model?.id, data },
         {
           onSuccess: () => {
             toast.success(model ? 'Model updated' : `${data.name} added`);
             // "Save & add another" keeps the brand selected for fast entry of many models.
-            if (addAnother) reset({ brandId: getValues('brandId'), name: '' });
-            else onDone();
+            if (!addAnother) return onDone();
+            reset({ brandId: getValues('brandId'), name: '' });
+            setTimeout(() => setFocus('name'), 0);
           },
           onError: (err) => handleFormError(err, setError),
         },
       ),
     );
+  };
 
   return (
-    <form onSubmit={submit(false)} className="space-y-4">
+    <form onSubmit={(e) => submit(false)(e)} className="space-y-4">
       <Field label="Brand" required error={errors.brandId?.message}>
         <select {...register('brandId')} className={inputClass} aria-invalid={!!errors.brandId}>
           <option value="">Select brand</option>
@@ -267,19 +271,7 @@ function ModelForm({ model, defaultBrandId, brands, onDone }: ModelFormProps) {
       <Field label="Model name" required error={errors.name?.message} hint="e.g. Galaxy S24, iPhone 15 Pro">
         <input {...register('name')} autoFocus className={inputClass} aria-invalid={!!errors.name} />
       </Field>
-      <div className="flex justify-end gap-2 pt-2">
-        <Button variant="secondary" onClick={onDone}>
-          Cancel
-        </Button>
-        {!model && (
-          <Button variant="secondary" onClick={submit(true)} disabled={save.isPending}>
-            Save &amp; add another
-          </Button>
-        )}
-        <Button type="submit" loading={save.isPending}>
-          Save
-        </Button>
-      </div>
+      <FormActions onCancel={onDone} loading={save.isPending} pending={pending} onSaveAndAdd={model ? undefined : () => void submit(true)()} />
     </form>
   );
 }

@@ -120,30 +120,37 @@ export function BrandsPage() {
 
 function BrandForm({ brand, branchId, onDone }: { brand?: BrandDto; branchId: string | null; onDone: () => void }) {
   const save = useSave<BrandCreateData>('brands');
-  const { register, handleSubmit, setError, formState: { errors } } = useForm<BrandCreateInput, unknown, BrandCreateData>({
+  const { register, handleSubmit, setError, reset, setFocus, formState: { errors } } = useForm<BrandCreateInput, unknown, BrandCreateData>({
     resolver: zodResolver(brandCreateSchema),
     defaultValues: { name: brand?.name ?? '', branchId },
   });
 
-  const onSubmit = handleSubmit((data) =>
-    save.mutate(
-      { id: brand?.id, data },
-      {
-        onSuccess: () => {
-          toast.success(brand ? 'Brand updated' : 'Brand added');
-          onDone();
+  // "Save & add another" keeps the form open, cleared, for the next brand.
+  const [pending, setPending] = useState<'save' | 'add-another'>('save');
+  const submit = (again: boolean) => {
+    setPending(again ? 'add-another' : 'save');
+    return handleSubmit((data) =>
+      save.mutate(
+        { id: brand?.id, data },
+        {
+          onSuccess: () => {
+            toast.success(brand ? 'Brand updated' : `${data.name} added`);
+            if (!again) return onDone();
+            reset({ name: '', branchId });
+            setTimeout(() => setFocus('name'), 0);
+          },
+          onError: (err) => handleFormError(err, setError),
         },
-        onError: (err) => handleFormError(err, setError),
-      },
-    ),
-  );
+      ),
+    );
+  };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form onSubmit={(e) => submit(false)(e)} className="space-y-4">
       <Field label="Brand name" required error={errors.name?.message}>
         <input {...register('name')} autoFocus className={inputClass} aria-invalid={!!errors.name} />
       </Field>
-      <FormActions onCancel={onDone} loading={save.isPending} />
+      <FormActions onCancel={onDone} loading={save.isPending} pending={pending} onSaveAndAdd={brand ? undefined : () => void submit(true)()} />
     </form>
   );
 }
