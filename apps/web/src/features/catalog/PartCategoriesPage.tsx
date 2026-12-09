@@ -73,27 +73,26 @@ export function PartCategoriesPage() {
     <div className="space-y-4">
       <PageHeader title="Part Categories" description="Main categories and subcategories used to group spare parts, purchase orders and profit reports" />
       <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* One row of same-height controls per box; the subcategory box has more to fill, so it is wider. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Card title="New category" subtitle="A main group of spare parts" icon={FolderPlus}>
           <form
-            className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (catName.trim().length < 2) return toast.error('Enter the category name (at least 2 letters)');
               create.mutate({ name: catName.trim() });
             }}
           >
-            <label className="block text-sm font-medium text-slate-700" htmlFor="new-cat">Category name</label>
-            <div className="flex gap-2">
-              <input id="new-cat" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="e.g. Combo, Back Panel, Charging Flex" className={inputClass} />
-              <Button type="submit" loading={create.isPending && !create.variables?.parent}><Plus className="size-4" aria-hidden /> Add category</Button>
+            <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="new-cat">Category name</label>
+            <div className="flex items-center gap-2">
+              <input id="new-cat" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="e.g. Combo, Back Panel, Charging Flex" className={`${inputClass} h-10 py-0! min-w-0 flex-1`} />
+              <Button type="submit" className="h-10 shrink-0 whitespace-nowrap" loading={create.isPending && !create.variables?.parent}><Plus className="size-4" aria-hidden /> Add category</Button>
             </div>
-            <p className="text-xs text-slate-500">It appears in the list below; add subcategories to it on the right.</p>
+            <p className="mt-1.5 text-xs text-slate-500">It appears in the list below; add subcategories to it in the next box.</p>
           </form>
         </Card>
         <Card title="Add a subcategory" subtitle="A smaller group inside a category" icon={ListPlus}>
           <form
-            className="space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (!subParent) return toast.error('First pick the category it belongs to');
@@ -101,16 +100,16 @@ export function PartCategoriesPage() {
               create.mutate({ name: subName.trim(), parent: subParent });
             }}
           >
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               <div>
-                <label className="block text-sm font-medium text-slate-700" htmlFor="sub-parent">1. Inside category</label>
-                <select id="sub-parent" value={subParent} onChange={(e) => setSubParent(e.target.value)} className={inputClass}>
+                <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="sub-parent">1. Inside category</label>
+                <select id="sub-parent" value={subParent} onChange={(e) => setSubParent(e.target.value)} className={`${inputClass} h-10 py-0!`}>
                   <option value="">Pick a category</option>
                   {items.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700" htmlFor="sub-name">2. Subcategory name</label>
+                <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="sub-name">2. Subcategory name</label>
                 <input
                   id="sub-name"
                   ref={subInput}
@@ -118,14 +117,12 @@ export function PartCategoriesPage() {
                   onChange={(e) => setSubName(e.target.value)}
                   disabled={!subParent}
                   placeholder={subParent ? `e.g. Vivo ${subParent}` : 'Pick a category first'}
-                  className={inputClass}
+                  className={`${inputClass} h-10 py-0!`}
                 />
               </div>
+              <Button type="submit" className="h-10 whitespace-nowrap" disabled={!subParent} loading={create.isPending && !!create.variables?.parent}><Plus className="size-4" aria-hidden /> Add subcategory</Button>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-slate-500">{subParent ? <>Will be added under <b>{subParent}</b>.</> : 'Example: Combo › Vivo Combo.'}</p>
-              <Button type="submit" disabled={!subParent} loading={create.isPending && !!create.variables?.parent}><Plus className="size-4" aria-hidden /> Add subcategory</Button>
-            </div>
+            <p className="mt-1.5 text-xs text-slate-500">{subParent ? <>Will be added under <b>{subParent}</b>.</> : 'Example: Combo › Vivo Combo.'}</p>
           </form>
         </Card>
       </div>
