@@ -47,6 +47,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: 'Models', to: '/catalog/models', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
       { label: 'Fault Categories', to: '/catalog/fault-categories', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
       { label: 'Faults / Problems', to: '/catalog/faults', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER] },
+      { label: 'Spare Parts', to: '/catalog/parts', roles: [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER, ROLES.STOREKEEPER] },
     ],
   },
   {

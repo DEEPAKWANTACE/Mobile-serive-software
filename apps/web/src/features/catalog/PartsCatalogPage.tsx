@@ -3,14 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
-import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/features/auth/auth-context';
 import { StockForm } from '@/features/inventory/StockPage';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
@@ -18,7 +16,7 @@ import { StockBadge } from '@/features/jobs/QuotedPartsEditor';
 import { api, ApiError } from '@/lib/api-client';
 import { toQueryString, useList, useSave } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
-import { PartForm } from './PartForm';
+import { PartForm } from './PartsPage';
 
 type Dialog =
   | { kind: 'brand'; brand?: BrandDto }
@@ -29,8 +27,7 @@ type Dialog =
 
 /**
  * Brand → Model → Parts: each part with its name, code, stock and price. Everyone can look things up;
- * storekeepers (and managers) add and change brands, models and parts, stock in / adjust, see the
- * branch / purchase rates and deactivate parts. With no model picked it lists every part, page by page.
+ * storekeepers (and managers) add and change brands, models and parts, and stock in / adjust.
  */
 export function PartsCatalogPage() {
   const { user } = useAuth();
@@ -49,8 +46,6 @@ export function PartsCatalogPage() {
   const [brandSearch, setBrandSearch] = useState('');
   const [modelSearch, setModelSearch] = useState('');
   const [partSearch, setPartSearch] = useState('');
-  const [showInactive, setShowInactive] = useState(false);
-  const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
   const scope = { branchId: branchId || undefined };
 
@@ -60,19 +55,17 @@ export function PartsCatalogPage() {
   const model = models.data?.items.find((m) => m.id === modelId);
   const term = partSearch.trim();
   const parts = useQuery({
-    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term, showInactive, page],
+    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term],
     queryFn: () =>
       api.get<Paginated<PartLookupDto>>(`/parts/cco-stock?${toQueryString({
-        page,
-        pageSize: 50,
-        isActive: showInactive ? false : undefined,
+        pageSize: 200,
         branchId: branchId || undefined,
         brandId: brandId || undefined,
         deviceModelId: modelId || undefined,
         search: term || undefined,
       })}`),
+    enabled: !!modelId || term.length > 0,
   });
-  const rateCell = (v: number | null) => (v !== null ? formatCurrency(v) : '—');
 
   const columns: Column<PartLookupDto>[] = [
     { header: 'Code', cell: (p) => <span className="font-mono text-xs font-semibold">{p.code}</span> },
@@ -88,14 +81,7 @@ export function PartsCatalogPage() {
       ),
     },
     { header: 'Stock', className: 'text-right', cell: (p) => <StockBadge qty={p.stock} reorderLevel={p.reorderLevel} /> },
-    { header: canEdit ? 'Customer rate' : 'Price', className: 'text-right', cell: (p) => <span className="font-semibold text-brand-700">{formatCurrency(p.sellingPrice)}</span> },
-    ...(canEdit
-      ? ([
-          { header: 'Branch rate', className: 'text-right', cell: (p) => rateCell(p.branchSalePrice) },
-          { header: 'Purchase rate', className: 'text-right', cell: (p) => rateCell(p.costPrice) },
-          { header: 'Reorder at', className: 'text-right', cell: (p) => p.reorderLevel },
-        ] satisfies Column<PartLookupDto>[])
-      : []),
+    { header: 'Price', className: 'text-right', cell: (p) => <span className="font-semibold text-brand-700">{formatCurrency(p.sellingPrice)}</span> },
     ...(canEdit || isStore
       ? [{
           header: '',
@@ -105,7 +91,6 @@ export function PartsCatalogPage() {
               {isStore && !isBranchStorekeeper && <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: p })}>Stock in</Button>}
               {isStore && <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: p })}>{isBranchStorekeeper ? 'Request adjust' : 'Adjust'}</Button>}
               {canEditRow(p) && <Button variant="link" onClick={() => setDialog({ kind: 'part', part: p })}>Edit</Button>}
-              {canEditRow(p) && <StatusToggle resource="parts" id={p.id} name={`${p.code} ${p.name}`} isActive={p.isActive} />}
             </div>
           ),
         } satisfies Column<PartLookupDto>]
@@ -133,7 +118,7 @@ export function PartsCatalogPage() {
             <ListButton
               key={b.id}
               active={b.id === brandId}
-              onClick={() => (setBrandId(b.id), setModelId(''), setModelSearch(''), setPage(1))}
+              onClick={() => (setBrandId(b.id), setModelId(''), setModelSearch(''))}
               onEdit={canEditRow(b) ? () => setDialog({ kind: 'brand', brand: b }) : undefined}
               hint={`${b.modelCount}`}
             >
@@ -154,7 +139,7 @@ export function PartsCatalogPage() {
             <ListButton
               key={m.id}
               active={m.id === modelId}
-              onClick={() => (setModelId(m.id), setPage(1))}
+              onClick={() => setModelId(m.id)}
               onEdit={canEditRow(m) ? () => setDialog({ kind: 'model', model: m }) : undefined}
             >
               {m.name}
@@ -165,43 +150,35 @@ export function PartsCatalogPage() {
         <section className="theme-panel min-w-0 rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-slate-900">
-              {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : brand ? `${brand.name} parts` : 'All parts'}
-              {showInactive && ' (inactive)'}
+              {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : 'Parts'}
               {parts.data && <span className="ml-1.5 text-sm font-normal text-slate-500">({parts.data.total})</span>}
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
-            {canEdit && (
-              <select value={showInactive ? 'false' : 'true'} onChange={(e) => (setShowInactive(e.target.value === 'false'), setPage(1))} aria-label="Part status" className={`${inputClass} w-32! py-1.5!`}>
-                <option value="true">Active</option>
-                <option value="false">Inactive</option>
-              </select>
-            )}
             {canEdit && (
               <Button size="sm" onClick={() => setDialog({ kind: 'part' })}>
                 <Plus className="size-4" aria-hidden /> Add part{model ? ` for ${model.name}` : ''}
               </Button>
             )}
-            </div>
           </div>
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input
               value={partSearch}
-              onChange={(e) => (setPartSearch(e.target.value), setPage(1))}
+              onChange={(e) => setPartSearch(e.target.value)}
               placeholder={model ? `Search ${model.name} parts by name, code or colour` : 'Search any part by name, code or colour'}
               aria-label="Search parts"
               className={`${inputClass} pl-8!`}
             />
           </div>
-          <DataTable
-            columns={columns}
-            rows={parts.data?.items}
-            rowKey={(p) => p.id}
-            isLoading={parts.isLoading}
-            emptyMessage={term ? 'No part matches your search' : showInactive ? 'No inactive parts' : modelId ? 'No parts for this model yet' : 'No parts yet'}
-          />
-          {parts.data && parts.data.total > parts.data.pageSize && (
-            <Pagination page={parts.data.page} pageSize={parts.data.pageSize} total={parts.data.total} onChange={setPage} />
+          {!modelId && !term ? (
+            <p className="py-6 text-center text-sm text-slate-500">Pick a brand and a model to see its parts, or search above.</p>
+          ) : (
+            <DataTable
+              columns={columns}
+              rows={parts.data?.items}
+              rowKey={(p) => p.id}
+              isLoading={parts.isLoading}
+              emptyMessage={term ? 'No part matches your search' : 'No parts for this model yet'}
+            />
           )}
         </section>
       </div>
