@@ -111,17 +111,16 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
                   {l.category && !catOptions.some((c) => sameName(c, l.category)) && <option value={l.category}>{l.category}</option>}
                   {catOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <select
+                {l.category && <select
                   value={l.subcategory ?? ''}
                   onChange={(e) => setLink(i, { ...l, subcategory: e.target.value || null })}
-                  disabled={!l.category}
                   aria-label={`Subcategory ${i + 1}`}
                   className={inputClass}
                 >
                   <option value="">No subcategory</option>
                   {l.subcategory && !subs.some((s) => sameName(s, l.subcategory!)) && <option value={l.subcategory}>{l.subcategory}</option>}
                   {subs.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
+                </select>}
                 <button
                   type="button"
                   onClick={() => setLinks((cur) => cur.filter((_, j) => j !== i))}
@@ -211,16 +210,15 @@ function FitRow({ index, fit, brands, onChange, onRemove }: {
       <div className="min-w-0 flex-1" aria-label={`Brand ${index + 1}`}>
         <Combobox value={fit.brandId} onChange={(v) => onChange({ brandId: v, deviceModelId: null })} placeholder="Type brand, e.g. Samsung" options={brandOptions} />
       </div>
-      <div className="min-w-0 flex-1" aria-label={`Model ${index + 1}`}>
+      {fit.brandId && <div className="min-w-0 flex-1" aria-label={`Model ${index + 1}`}>
         <Combobox
           value={fit.deviceModelId ?? ''}
           onChange={(v) => onChange({ brandId: fit.brandId, deviceModelId: v || null })}
-          disabled={!fit.brandId}
-          placeholder={fit.brandId ? 'Any model · type to pick one' : 'Pick the brand first'}
+          placeholder="Any model · type to pick one"
           emptyText="Model not found"
           options={modelOptions}
         />
-      </div>
+      </div>}
       <button type="button" onClick={onRemove} disabled={!onRemove} aria-label={`Remove phone ${index + 1}`} title="Remove" className="rounded-full p-1.5 disabled:invisible text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
         <X className="size-4" aria-hidden />
       </button>
