@@ -161,9 +161,9 @@ function Sheet({ job, copy }: { job: JobDto; copy: 'customer' | 'office' }) {
     </header>
     <div className="grid grid-cols-2 gap-x-5 gap-y-1 border-b border-black py-2 print:min-h-[28mm] print:shrink-0 print:gap-x-3 print:py-1.5">
       <Row label="Date"><span className="whitespace-nowrap">{formatDateTime(job.createdAt)}</span></Row>
-      <Row label="Job No."><span className="font-mono whitespace-nowrap">{serial(job.jobNumber)}</span></Row>
+      <Row label="Job No."><span className="inline-block whitespace-nowrap rounded border-2 border-black bg-gray-200 px-1.5 font-mono text-[17px] font-extrabold tracking-wide print:px-1 print:text-[13px]">{serial(job.jobNumber)}</span></Row>
       <Row label="Customer">{job.customer.name}</Row>
-      <Row label="Mobile"><span className="inline-block whitespace-nowrap rounded border-2 border-black bg-gray-200 px-1.5 font-mono text-[17px] font-extrabold tracking-wide print:px-1 print:text-[13px]">{job.customer.phone}</span></Row>
+      <Row label="Mobile"><span className="whitespace-nowrap font-mono">{job.customer.phone}</span></Row>
       <Row label="Address">{[job.customer.address, job.customer.village, job.customer.city].filter(Boolean).join(', ') || null}</Row>
       <Row label="Alternate"><span className="whitespace-nowrap font-mono font-bold">{job.customer.altPhone}</span></Row>
       <Row label="Received as">{job.customerType === 'RETAILER' ? `Retailer${job.retailer ? ` · ${job.retailer}` : ''}` : 'Customer'}</Row>
