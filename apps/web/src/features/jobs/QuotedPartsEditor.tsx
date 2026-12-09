@@ -186,6 +186,7 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
         onChange={add}
         onSearchChange={setSearch}
         inputRef={inputRef}
+        advanceOnEnter={false}
         placeholder={modelId ? 'Pick a part of this model, or type code / name' : 'Type a part code or name'}
         emptyText={parts.isLoading ? 'Loading parts…' : !modelId && !term ? 'Type a part code or name' : 'No part found'}
         options={rows.map((p) => ({

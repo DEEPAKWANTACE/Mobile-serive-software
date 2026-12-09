@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes } from 'react';
 import { inputClass } from './Field';
+import { focusNextField } from '@/lib/enter-to-next';
 import { useFloatingList } from './floating';
 
 type City = [name: string, state: string];
@@ -107,7 +108,7 @@ export const CityInput = forwardRef<HTMLInputElement, Props>(function CityInput(
           if (!showList) return;
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, matches.length - 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
-          else if (e.key === 'Enter') { e.preventDefault(); pick(matches[active]!); }
+          else if (e.key === 'Enter') { e.preventDefault(); pick(matches[active]!); const el = e.currentTarget; setTimeout(() => focusNextField(el), 0); }
           else if (e.key === 'Escape') setOpen(false);
         }}
         className={`${inputClass} ${className ?? ''}`}

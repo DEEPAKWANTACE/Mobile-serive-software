@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { inputClass } from './Field';
 import { useFloatingList } from './floating';
+import { focusNextField } from '@/lib/enter-to-next';
 
 /** `badge`: shown right after the label (e.g. stock); `hint`: pushed to the far right. */
 export type ComboOption = { value: string; label: string; hint?: string; badge?: ReactNode };
@@ -16,6 +17,8 @@ type Props = {
   onSearchChange?: (text: string) => void;
   /** Focusing the input opens the list. */
   inputRef?: Ref<HTMLInputElement>;
+  /** Picking with Enter moves to the next field (default). Off for pickers used several times in a row. */
+  advanceOnEnter?: boolean;
 };
 
 /** Rank: label starts with the query first, then word-start matches, then anywhere. */
@@ -27,7 +30,7 @@ function rank(label: string, q: string) {
 }
 
 /** Type-to-search select (e.g. type "Y" → Vivo Y-series models first). Keyboard: ↑ ↓ Enter Esc. */
-export function Combobox({ value, onChange, options, placeholder, disabled, invalid, emptyText = 'No matches', onSearchChange, inputRef }: Props) {
+export function Combobox({ value, onChange, options, placeholder, disabled, invalid, emptyText = 'No matches', onSearchChange, inputRef, advanceOnEnter = true }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -90,6 +93,10 @@ export function Combobox({ value, onChange, options, placeholder, disabled, inva
           } else if (e.key === 'Enter' && open && filtered[active]) {
             e.preventDefault();
             pick(filtered[active]);
+            if (advanceOnEnter) {
+              const el = e.currentTarget;
+              setTimeout(() => focusNextField(el), 0);
+            }
           } else if (e.key === 'Escape') {
             setOpen(false);
           }

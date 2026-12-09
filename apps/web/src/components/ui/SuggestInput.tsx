@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { inputClass } from './Field';
+import { focusNextField } from '@/lib/enter-to-next';
 import { useFloatingList } from './floating';
 
 export type Suggestion = { value: string; hint?: string };
@@ -77,7 +78,11 @@ export function SuggestInput({ value, onChange, options, placeholder, ...rest }:
           else if (e.key === 'Enter') {
             e.preventDefault();
             const option = matches[active];
-            if (option) pick(option);
+            if (option) {
+              pick(option);
+              const el = e.currentTarget;
+              setTimeout(() => focusNextField(el), 0);
+            }
           } else if (e.key === 'Escape') setOpen(false);
         }}
         className={`${inputClass} pr-8`}

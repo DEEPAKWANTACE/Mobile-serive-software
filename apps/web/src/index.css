@@ -193,7 +193,6 @@ html[data-glass] body::before {
   z-index: 0;
   pointer-events: none;
   opacity: 0.9;
-  filter: blur(40px);
   background:
     radial-gradient(ellipse 60% 45% at 10% 15%, color-mix(in srgb, var(--app-signal) 30%, transparent), transparent 70%),
     radial-gradient(ellipse 55% 50% at 88% 75%, color-mix(in srgb, var(--app-signal) 25%, transparent), transparent 70%),
@@ -206,9 +205,9 @@ html[data-glass] :is(.theme-panel, .glass-toggle, .theme-card, dialog:not(.theme
   border-color: color-mix(in srgb, var(--app-line) 20%, #ffffff38);
   border-top-color: #ffffff59;
   border-left-color: #ffffff40;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--app-surface) 45%, #ffffff14), color-mix(in srgb, var(--app-surface) 35%, transparent));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--app-surface) 55%, #ffffff14), color-mix(in srgb, var(--app-surface) 45%, transparent));
   box-shadow: inset 0 1px 1px #ffffff40, inset 0 -1px 1px #0003, 0 8px 32px #0000005e;
-  backdrop-filter: blur(20px) saturate(190%) contrast(105%);
+  /* No backdrop blur on cards: the glows behind are already soft, and dozens of live blur layers made scrolling and typing lag. */
 }
 html[data-glass] .app-chrome {
   border-color: #ffffff2e;
@@ -246,9 +245,8 @@ html[data-glass] .theme-dialog {
 }
 html[data-glass] :where(input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea) {
   border-color: #ffffff2e;
-  background: color-mix(in srgb, var(--app-surface-2) 35%, #ffffff0d);
+  background: color-mix(in srgb, var(--app-surface-2) 45%, #ffffff0d);
   box-shadow: inset 0 1px 2px #0003;
-  backdrop-filter: blur(12px);
 }
 
 @media (max-width: 560px) {
