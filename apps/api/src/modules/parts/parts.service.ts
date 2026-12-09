@@ -1,4 +1,4 @@
-import { ROLES, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
+import { linkKey, parseLink, ROLES, type PartCategoryLink, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -14,6 +14,7 @@ export const partSelect = {
   name: true,
   category: true,
   subcategory: true,
+  categories: true,
   color: true,
   sellingPrice: true,
   branchSalePrice: true,
@@ -26,8 +27,9 @@ export const partSelect = {
 
 type Row = Prisma.PartGetPayload<{ select: typeof partSelect }>;
 
-export const toPartDto = ({ deviceModel, sellingPrice, branchSalePrice, costPrice, ...p }: Row): PartDto => ({
+export const toPartDto = ({ deviceModel, sellingPrice, branchSalePrice, costPrice, categories, ...p }: Row): PartDto => ({
   ...p,
+  categories: categories.map(parseLink),
   model: deviceModel,
   sellingPrice: sellingPrice.toNumber(),
   branchSalePrice: branchSalePrice?.toNumber() ?? null,
@@ -113,10 +115,33 @@ export async function nextCode(): Promise<string> {
 
 const isUniqueClash = (e: unknown) => (e as { code?: string }).code === 'P2002';
 
+/**
+ * The category columns to save: the full list, with the first entry as the main category / subcategory.
+ * A save that sends only category / subcategory (older screens) sets a one-entry list.
+ */
+function categoryFields(data: { category?: string | null; subcategory?: string | null; categories?: PartCategoryLink[] }) {
+  let links: PartCategoryLink[] | undefined = data.categories;
+  if (!links && (data.category !== undefined || data.subcategory !== undefined)) {
+    links = data.category ? [{ category: data.category, subcategory: data.subcategory ?? null }] : [];
+  }
+  if (!links) return {};
+  const seen = new Set<string>();
+  const unique = links.filter((l) => {
+    const k = linkKey(l).toLowerCase();
+    return !seen.has(k) && seen.add(k);
+  });
+  return {
+    categories: unique.map(linkKey),
+    category: unique[0]?.category ?? null,
+    subcategory: unique[0]?.subcategory ?? null,
+  };
+}
+
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
-  const { branchId: _ignored, code: typed, ...fields } = data;
+  const { branchId: _ignored, code: typed, categories: _links, ...rest } = data;
+  const fields = { ...rest, ...categoryFields(data) };
   // A blank code gets the next free number; retry if someone else took it at the same moment.
   for (let attempt = 0; ; attempt++) {
     const code = typed ?? (await nextCode());
@@ -176,7 +201,8 @@ export async function update(id: string, data: PartUpdateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const current = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true } });
   assertCatalogRow(actor, current.branchId, { store: true });
-  const { branchId: _ignored, ...changes } = data;
+  const { branchId: _ignored, categories: _links, ...rest } = data;
+  const changes = { ...rest, ...categoryFields(data) };
   return prisma.$transaction(async (tx) => {
     const row = await tx.part.update({ where: { id }, data: changes, select: partSelect });
     await recordAudit(

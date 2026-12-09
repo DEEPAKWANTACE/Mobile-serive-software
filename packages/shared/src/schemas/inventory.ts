@@ -14,12 +14,31 @@ export const partCode = z
 
 // ─── Parts master ───────────────────────────────────────────────────────────
 
+/** One category a part is listed under (with an optional subcategory). */
+export type PartCategoryLink = { category: string; subcategory: string | null };
+/** Stored form of a link: "Category", or "Category" + U+001F + "Subcategory". */
+export const CATEGORY_SEP = '';
+export const linkKey = (l: PartCategoryLink) => (l.subcategory ? `${l.category}${CATEGORY_SEP}${l.subcategory}` : l.category);
+export const parseLink = (s: string): PartCategoryLink => {
+  const [category = '', subcategory] = s.split(CATEGORY_SEP);
+  return { category, subcategory: subcategory || null };
+};
+/** "Combo › Vivo Combo" for display. */
+export const linkLabel = (l: PartCategoryLink) => (l.subcategory ? `${l.category} › ${l.subcategory}` : l.category);
+
+const categoryLinkSchema = z.object({
+  category: z.string().trim().min(1, 'Pick a category').max(100),
+  subcategory: optionalText(100).transform((v) => v || null),
+});
+
 const partBaseSchema = z.object({
   branchId: z.uuid().nullish(),
   code: partCode,
   name: z.string().trim().min(2, 'Enter part name').max(150),
   category: optionalText(100),
   subcategory: optionalText(100),
+  /** Every category the part is listed under; empty = none. The first one is the main category. */
+  categories: z.array(categoryLinkSchema).max(20).optional(),
   color: optionalText(50),
   brandId: z.uuid().nullish(),
   deviceModelId: z.uuid().nullish(),
@@ -53,6 +72,8 @@ export type PartDto = {
   name: string;
   category: string | null;
   subcategory: string | null;
+  /** Every category the part is listed under (the first is `category` / `subcategory`). */
+  categories: PartCategoryLink[];
   color: string | null;
   branchId: string | null;
   isGlobal: boolean;

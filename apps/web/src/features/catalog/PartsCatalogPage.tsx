@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Pencil, Plus, Search } from 'lucide-react';
-import { ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
+import { linkLabel, ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
@@ -85,7 +85,7 @@ export function PartsCatalogPage() {
         <span>
           <span className="font-medium text-slate-900">{p.name}</span>
           {p.color && <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{p.color}</span>}
-          {(p.category || p.subcategory) && <span className="block text-xs text-slate-500">{[p.category, p.subcategory].filter(Boolean).join(' › ')}</span>}
+          {p.categories.length > 0 && <span className="block text-xs text-slate-500">{p.categories.map(linkLabel).join(' · ')}</span>}
           {!modelId && <span className="block text-xs text-slate-500">{[p.brand?.name, p.model?.name].filter(Boolean).join(' ') || 'Any phone'}</span>}
         </span>
       ),

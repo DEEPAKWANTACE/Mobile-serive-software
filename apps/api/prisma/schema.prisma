@@ -923,8 +923,11 @@ model Part {
   branchId       String?         @map("branch_id") @db.Uuid
   code           String
   name           String
+  /// Main category / subcategory (the first of `categories`): used by purchase orders and reports.
   category       String?
   subcategory    String?
+  /// Every category the part is listed under: "Category", or "Category" + U+001F + "Subcategory". Empty = no category.
+  categories     String[]        @default([])
   /// Colour variant (e.g. Black / Blue) — each colour has its own part code.
   color          String?
   brandId        String?         @map("brand_id") @db.Uuid

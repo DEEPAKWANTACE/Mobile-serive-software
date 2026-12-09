@@ -1,4 +1,4 @@
-import { ROLES, type CategoryQuery, type PartCategoryDto } from '@msm/shared';
+import { linkKey, linkLabel, parseLink, ROLES, type CategoryQuery, type CategoryUsageDto, type PartCategoryDto, type PartCategoryLink } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { assertBranchAccess } from '../../lib/access.ts';
 import { HttpError } from '../../lib/http-error.ts';
@@ -7,9 +7,43 @@ import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 
 /**
- * Part categories / subcategories. Parts store the names as text; this master list lets managers and store keepers
- * create entries before any part uses them, and rename or remove them in one place.
+ * Part categories / subcategories. Parts store the names as text (a part may be listed under several, or none);
+ * this master list lets managers and store keepers create entries before any part uses them, and rename or remove
+ * them in one place.
  */
+
+const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+
+/** Does this link fall under the category (or the subcategory of `parent`) being changed? */
+const matches = (l: PartCategoryLink, name: string, parent?: string) =>
+  parent ? same(l.category, parent) && same(l.subcategory, name) : same(l.category, name);
+
+/** Saves a part's new list of links, keeping the main category / subcategory in step with the first one. */
+async function saveLinks(tx: Prisma.TransactionClient, id: string, links: PartCategoryLink[]) {
+  const seen = new Set<string>();
+  const unique = links.filter((l) => {
+    const k = linkKey(l).toLowerCase();
+    return !seen.has(k) && seen.add(k);
+  });
+  await tx.part.update({
+    where: { id },
+    data: { categories: unique.map(linkKey), category: unique[0]?.category ?? null, subcategory: unique[0]?.subcategory ?? null },
+  });
+}
+
+/** Parts of `branchId`'s own list that are listed under the category / subcategory. */
+async function partsUnder(db: Prisma.TransactionClient | typeof prisma, branchId: string | null, name: string, parent?: string) {
+  // Narrow in SQL by the main category or any link starting with the category name, then check each link exactly.
+  const head = parent ?? name;
+  const rows = await db.part.findMany({
+    where: { branchId, OR: [{ category: { equals: head, mode: 'insensitive' } }, { categories: { isEmpty: false } }] },
+    select: { id: true, code: true, name: true, color: true, categories: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+    orderBy: { code: 'asc' },
+  });
+  return rows
+    .map((r) => ({ ...r, links: r.categories.map(parseLink) }))
+    .filter((r) => r.links.some((l) => matches(l, name, parent)));
+}
 
 function writeBranch(actor: Actor, requested?: string | null) {
   if (actor.role === ROLES.SUPER_ADMIN) return requested ?? null;
@@ -25,7 +59,7 @@ export async function list(query: CategoryQuery, actor: Actor): Promise<PartCate
   const masterScope = branchMode ? { branchId } : { branchId: null };
   const partScope = branchMode ? { OR: [{ branchId: null }, { branchId }] } : { branchId: null };
   const [used, master] = await Promise.all([
-    prisma.part.groupBy({ by: ['branchId', 'category', 'subcategory'], where: partScope, _count: { _all: true } }),
+    prisma.part.findMany({ where: { ...partScope, categories: { isEmpty: false } }, select: { branchId: true, categories: true } }),
     prisma.partCategory.findMany({ where: masterScope, select: { id: true, name: true, parentId: true } }),
   ]);
   const tree = new Map<string, { count: number; subs: Map<string, number> }>();
@@ -43,14 +77,20 @@ export async function list(query: CategoryQuery, actor: Actor): Promise<PartCate
       }
     }
   }
-  for (const u of used) {
-    if (!u.category) continue;
+  for (const part of used) {
     // In a branch, names used only by shared parts are not added back once the branch removed them.
-    const own = !branchMode || u.branchId !== null;
-    if (!own && !tree.has(u.category)) continue;
-    const c = cat(u.category);
-    c.count += u._count._all;
-    if (u.subcategory && (own || c.subs.has(u.subcategory))) c.subs.set(u.subcategory, (c.subs.get(u.subcategory) ?? 0) + u._count._all);
+    const own = !branchMode || part.branchId !== null;
+    const counted = new Set<string>();
+    for (const l of part.categories.map(parseLink)) {
+      if (!l.category || (!own && !tree.has(l.category))) continue;
+      const c = cat(l.category);
+      // A part listed twice under one category (two subcategories) counts once for the category.
+      if (!counted.has(l.category)) {
+        c.count += 1;
+        counted.add(l.category);
+      }
+      if (l.subcategory && (own || c.subs.has(l.subcategory))) c.subs.set(l.subcategory, (c.subs.get(l.subcategory) ?? 0) + 1);
+    }
   }
   return [...tree]
     .map(([name, v]) => ({ name, count: v.count, subcategories: [...v.subs].map(([n, count]) => ({ name: n, count })).sort((a, b) => a.name.localeCompare(b.name)) }))
@@ -95,24 +135,72 @@ export async function rename(data: { from: string; to: string; parent?: string; 
   const branchId = writeBranch(actor, data.branchId);
   if (branchId) assertBranchAccess(actor, branchId);
   await prisma.$transaction(async (tx) => {
-    let parts: number;
+    const affected = await partsUnder(tx, branchId, data.from, data.parent);
+    for (const p of affected) {
+      const links = p.links.map((l) => {
+        if (!matches(l, data.from, data.parent)) return l;
+        return data.parent ? { ...l, subcategory: data.to } : { ...l, category: data.to };
+      });
+      await saveLinks(tx, p.id, links);
+    }
+    const parts = affected.length;
     if (data.parent) {
-      parts = (await tx.part.updateMany({ where: { branchId, category: data.parent, subcategory: data.from }, data: { subcategory: data.to } })).count;
       const parent = await tx.partCategory.findFirst({ where: { branchId, name: data.parent, parentId: null }, select: { id: true } });
       if (parent) await tx.partCategory.updateMany({ where: { branchId, parentId: parent.id, name: data.from }, data: { name: data.to } });
     } else {
-      parts = (await tx.part.updateMany({ where: { branchId, category: data.from }, data: { category: data.to } })).count;
       await tx.partCategory.updateMany({ where: { branchId, parentId: null, name: data.from }, data: { name: data.to } });
     }
     await recordAudit({ actorId: actor.sub, action: 'part_category.renamed', entityType: 'part_category', entityId: data.from, branchId, metadata: { ...data, partsUpdated: parts }, ip: actor.ip }, tx);
   });
 }
 
-export async function remove(data: { name: string; parent?: string; branchId?: string | null }, actor: Actor) {
+/** Parts listed under a category / subcategory, shown before it is removed. */
+export async function usage(query: { name: string; parent?: string; branchId?: string }, actor: Actor): Promise<CategoryUsageDto[]> {
+  const branchId = writeBranch(actor, query.branchId);
+  const rows = await partsUnder(prisma, branchId, query.name, query.parent);
+  return rows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    color: r.color,
+    brand: r.brand?.name ?? null,
+    model: r.deviceModel?.name ?? null,
+    otherCategories: r.links.filter((l) => !matches(l, query.name, query.parent)).map(linkLabel),
+  }));
+}
+
+/**
+ * Removes a category / subcategory. Parts listed under it are moved to `moveTo`, or else just lose that
+ * category (keeping any others; a part left with none has no category).
+ */
+export async function remove(
+  data: { name: string; parent?: string; branchId?: string | null; moveTo?: { category: string; subcategory?: string } },
+  actor: Actor,
+) {
   const branchId = writeBranch(actor, data.branchId);
-  const inUse = await prisma.part.count({ where: { branchId, ...(data.parent ? { category: data.parent, subcategory: data.name } : { category: data.name }) } });
-  if (inUse) throw HttpError.conflict(`${inUse} part${inUse === 1 ? ' uses' : 's use'} “${data.name}”. Move or rename them first.`);
+  if (data.moveTo && matches({ category: data.moveTo.category, subcategory: data.moveTo.subcategory ?? null }, data.name, data.parent)) {
+    throw HttpError.badRequest('Invalid request', { moveTo: ['Pick a different category to move the parts to'] });
+  }
   await prisma.$transaction(async (tx) => {
+    const affected = await partsUnder(tx, branchId, data.name, data.parent);
+    for (const p of affected) {
+      const links: PartCategoryLink[] = [];
+      for (const l of p.links) {
+        if (!matches(l, data.name, data.parent)) links.push(l);
+        // Removing a main category moves its subcategory links too, keeping the subcategory name when moving.
+        else if (data.moveTo) links.push({ category: data.moveTo.category, subcategory: data.moveTo.subcategory ?? (data.parent ? null : l.subcategory) });
+      }
+      await saveLinks(tx, p.id, links);
+    }
+    if (data.moveTo) {
+      // Make sure the target exists in the list.
+      let target = await tx.partCategory.findFirst({ where: { branchId, parentId: null, name: { equals: data.moveTo.category, mode: 'insensitive' } }, select: { id: true } });
+      target ??= await tx.partCategory.create({ data: { branchId, name: data.moveTo.category }, select: { id: true } });
+      if (data.moveTo.subcategory) {
+        const sub = await tx.partCategory.findFirst({ where: { branchId, parentId: target.id, name: { equals: data.moveTo.subcategory, mode: 'insensitive' } }, select: { id: true } });
+        if (!sub) await tx.partCategory.create({ data: { branchId, name: data.moveTo.subcategory, parentId: target.id } });
+      }
+    }
     if (data.parent) {
       const parent = await tx.partCategory.findFirst({ where: { branchId, name: data.parent, parentId: null }, select: { id: true } });
       if (parent) await tx.partCategory.deleteMany({ where: { branchId, parentId: parent.id, name: data.name } });
@@ -123,6 +211,6 @@ export async function remove(data: { name: string; parent?: string; branchId?: s
         await tx.partCategory.delete({ where: { id: cat.id } });
       }
     }
-    await recordAudit({ actorId: actor.sub, action: 'part_category.deleted', entityType: 'part_category', entityId: data.name, branchId, metadata: { ...data }, ip: actor.ip }, tx);
+    await recordAudit({ actorId: actor.sub, action: 'part_category.deleted', entityType: 'part_category', entityId: data.name, branchId, metadata: { ...data, partsChanged: affected.length }, ip: actor.ip }, tx);
   });
 }

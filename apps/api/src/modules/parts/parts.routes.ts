@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { categoryCreateSchema, categoryDeleteSchema, categoryQuerySchema, categoryRenameSchema, type CategoryQuery, idParamSchema, partCreateSchema, partListQuerySchema, partLookupQuerySchema, partStockQuerySchema, partUpdateSchema, ROLES } from '@msm/shared';
+import { categoryCreateSchema, categoryDeleteSchema, categoryQuerySchema, categoryRenameSchema, categoryUsageQuerySchema, type CategoryQuery, idParamSchema, partCreateSchema, partListQuerySchema, partLookupQuerySchema, partStockQuerySchema, partUpdateSchema, ROLES } from '@msm/shared';
 import { actorOf } from '../../lib/request-context.ts';
 import { partsInStock } from '../jobs/costing.service.ts';
 import { authorize } from '../../middleware/authorize.ts';
@@ -16,6 +16,9 @@ partRoutes.get('/', validate({ query: partListQuerySchema }), controller.list);
 const catWriters = authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);
 partRoutes.get('/categories', validate({ query: categoryQuerySchema }), async (req, res) => {
   res.json(await categories.list(res.locals.query as CategoryQuery, actorOf(req)));
+});
+partRoutes.get('/categories/usage', catWriters, validate({ query: categoryUsageQuerySchema }), async (req, res) => {
+  res.json(await categories.usage(res.locals.query as { name: string; parent?: string; branchId?: string }, actorOf(req)));
 });
 partRoutes.post('/categories', catWriters, validate({ body: categoryCreateSchema }), async (req, res) => {
   await categories.create(req.body, actorOf(req));

@@ -408,5 +408,17 @@ export type CategoryQuery = z.output<typeof categoryQuerySchema>;
 const catName = z.string().trim().min(2, 'At least 2 characters').max(100);
 export const categoryCreateSchema = z.object({ name: catName, parent: catName.optional(), branchId: z.uuid().nullish() });
 export const categoryRenameSchema = z.object({ from: catName, to: catName, parent: catName.optional(), branchId: z.uuid().nullish() });
-export const categoryDeleteSchema = z.object({ name: catName, parent: catName.optional(), branchId: z.uuid().nullish() });
+/**
+ * Remove a category or subcategory. Parts still listed under it are either moved to `moveTo`,
+ * or (no `moveTo`) just lose that category and keep any others.
+ */
+export const categoryDeleteSchema = z.object({
+  name: catName,
+  parent: catName.optional(),
+  branchId: z.uuid().nullish(),
+  moveTo: z.object({ category: catName, subcategory: catName.optional() }).optional(),
+});
+export const categoryUsageQuerySchema = z.object({ name: catName, parent: catName.optional(), branchId: z.uuid().optional() });
+/** A part listed under a category (shown before the category is removed). */
+export type CategoryUsageDto = { id: string; code: string; name: string; color: string | null; brand: string | null; model: string | null; otherCategories: string[] };
 export type PartCategoryDto = { name: string; count: number; subcategories: { name: string; count: number }[] };
