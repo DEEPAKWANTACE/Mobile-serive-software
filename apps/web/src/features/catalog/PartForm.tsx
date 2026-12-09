@@ -8,9 +8,12 @@ import { partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, 
 import { Combobox } from '@/components/ui/Combobox';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions, useSave } from '@/lib/crud';
 import { handleFormError } from '@/lib/form-errors';
+
+const COLOURS = ['Black', 'White', 'Blue', 'Green', 'Gold', 'Silver', 'Grey', 'Red', 'Purple', 'Pink', 'Yellow', 'Orange'];
 
 /** Add or edit a spare part (used by the Parts Catalogue). */
 export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone }: {
@@ -143,8 +146,13 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         </button>
       </div>
       <Field label="Colour" error={errors.color?.message} hint="Optional, e.g. Black, Blue">
-        <input {...register('color')} list="part-color-list" className={inputClass} />
-        <datalist id="part-color-list">{['Black', 'Blue', 'Green', 'Gold', 'White', 'Silver', 'Red'].map((c) => <option key={c} value={c} />)}</datalist>
+        <SuggestInput
+          value={watch('color') ?? ''}
+          onChange={(v) => setValue('color', v, { shouldDirty: true, shouldValidate: !!errors.color })}
+          options={COLOURS.map((value) => ({ value }))}
+          placeholder="Pick or type a colour"
+          aria-label="Colour"
+        />
       </Field>
       <div className="sm:col-span-2">
         <div className="mb-1 flex items-center justify-between">

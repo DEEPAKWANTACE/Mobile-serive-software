@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { LogOut, Menu, Plus, Search, Smartphone, X } from 'lucide-react';
 import { ROLE_LABELS, ROLES } from '@msm/shared';
@@ -162,7 +162,9 @@ export function AppLayout() {
         <FindJobModal open={findJobOpen} onClose={() => setFindJobOpen(false)} />
         <main ref={mainRef} className={`app-canvas flex min-h-0 flex-1 flex-col overscroll-contain print:overflow-visible ${isJobMasterList ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           <div className={`${isJobMasterList ? 'min-h-0 flex-1' : 'grow shrink-0'} p-3 sm:p-5 print:p-0`}>
-            <Outlet />
+            <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading…</p>}>
+              <Outlet />
+            </Suspense>
           </div>
           <footer className={`app-chrome shrink-0 border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500 print:hidden ${isJobMasterList ? 'hidden' : ''}`}>
             © {new Date().getFullYear()} {appName} · Repair management system

@@ -1,47 +1,83 @@
+import { lazy, type ComponentType } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { ROLES } from '@msm/shared';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
-import { DayBookPage } from '@/features/accounts/DayBookPage';
-import { CallingPage } from '@/features/calling/CallingPage';
-import { L4TransfersPage } from '@/features/l4/L4TransfersPage';
-import { ReportsPage } from '@/features/reports/ReportsPage';
-import { BranchInsightsPage } from '@/features/manager/BranchInsightsPage';
-import { RwrPage } from '@/features/manager/RwrPage';
-import { ManagerPermissionsPage } from '@/features/manager/ManagerPermissionsPage';
-import { PartCategoriesPage } from '@/features/catalog/PartCategoriesPage';
-import { EngineerReportPage } from '@/features/reports/EngineerReportPage';
-import { EntriesPage } from '@/features/entries/EntriesPage';
-import { InvoicePage } from '@/features/billing/InvoicePage';
-import { DashboardPage } from '@/features/dashboard/DashboardPage';
-import { JobDetailPage } from '@/features/jobs/JobDetailPage';
-import { JobSheetPrintPage } from '@/features/jobs/JobSheetPrintPage';
-import { JobsPage } from '@/features/jobs/JobsPage';
-import { NewJobPage } from '@/features/jobs/NewJobPage';
-import { BrandsPage } from '@/features/catalog/BrandsPage';
-import { FaultCategoriesPage } from '@/features/catalog/FaultCategoriesPage';
-import { FaultsPage } from '@/features/catalog/FaultsPage';
-import { ModelsPage } from '@/features/catalog/ModelsPage';
-import { PartRequestsPage } from '@/features/inventory/PartRequestsPage';
-import { StockLedgerPage } from '@/features/inventory/StockLedgerPage';
-import { StockPage } from '@/features/inventory/StockPage';
-import { StockTransfersPage } from '@/features/inventory/StockTransfersPage';
-import { ShopSettingsPage } from '@/features/settings/ShopSettingsPage';
-import { DiagnosisFindingsPage } from '@/features/settings/DiagnosisFindingsPage';
-import { JobListColumnsPage } from '@/features/settings/JobListColumnsPage';
 import { RequireAuth } from '@/features/auth/RequireAuth';
-import { BranchesPage } from '@/features/masters/BranchesPage';
-import { CitiesPage } from '@/features/masters/CitiesPage';
-import { StatesPage } from '@/features/masters/StatesPage';
-import { StaffPage } from '@/features/staff/StaffPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { MyRemindersPage } from '@/features/reminders/MyRemindersPage';
-import { PurchaseOrdersPage } from '@/features/purchase/PurchaseOrdersPage';
-import { PurchaseBillsPage } from '@/features/purchase/PurchaseBillsPage';
-import { SupplyReportPage } from '@/features/purchase/SupplyReportPage';
-import { AreaStatsPage } from '@/features/reports/AreaStatsPage';
-import { InventoryReportsPage } from '@/features/reports/InventoryReportsPage';
-import { PartsCatalogPage } from '@/features/catalog/PartsCatalogPage';
+
+// Each page is its own file, downloaded when first opened (and fetched in the background soon after sign-in),
+// so the app starts with a much smaller download.
+const RELOAD_KEY = 'mss-page-reload';
+const pageLoaders: (() => Promise<unknown>)[] = [];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K & string): M[K] extends ComponentType<any> ? ReturnType<typeof lazy<M[K]>> : never;
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K & string) {
+  pageLoaders.push(load);
+  return lazy(() =>
+    load().then(
+      (m) => {
+        sessionStorage.removeItem(RELOAD_KEY);
+        return { default: m[name] as ComponentType };
+      },
+      (err: unknown) => {
+        // After a deploy, a tab opened earlier asks for page files that no longer exist: reload once to get the new ones.
+        if (!sessionStorage.getItem(RELOAD_KEY)) {
+          sessionStorage.setItem(RELOAD_KEY, '1');
+          window.location.reload();
+          return new Promise<never>(() => undefined);
+        }
+        throw err;
+      },
+    ),
+  );
+}
+/** Download every page in the background once the browser is idle, so later clicks open at once. */
+export function prefetchPages() {
+  const run = () => pageLoaders.forEach((load) => void load().catch(() => undefined));
+  if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 4000 });
+  else setTimeout(run, 2000);
+}
+
+const DayBookPage = page(() => import('@/features/accounts/DayBookPage'), 'DayBookPage');
+const CallingPage = page(() => import('@/features/calling/CallingPage'), 'CallingPage');
+const L4TransfersPage = page(() => import('@/features/l4/L4TransfersPage'), 'L4TransfersPage');
+const ReportsPage = page(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
+const BranchInsightsPage = page(() => import('@/features/manager/BranchInsightsPage'), 'BranchInsightsPage');
+const RwrPage = page(() => import('@/features/manager/RwrPage'), 'RwrPage');
+const ManagerPermissionsPage = page(() => import('@/features/manager/ManagerPermissionsPage'), 'ManagerPermissionsPage');
+const PartCategoriesPage = page(() => import('@/features/catalog/PartCategoriesPage'), 'PartCategoriesPage');
+const EngineerReportPage = page(() => import('@/features/reports/EngineerReportPage'), 'EngineerReportPage');
+const EntriesPage = page(() => import('@/features/entries/EntriesPage'), 'EntriesPage');
+const InvoicePage = page(() => import('@/features/billing/InvoicePage'), 'InvoicePage');
+const DashboardPage = page(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage');
+const JobDetailPage = page(() => import('@/features/jobs/JobDetailPage'), 'JobDetailPage');
+const JobSheetPrintPage = page(() => import('@/features/jobs/JobSheetPrintPage'), 'JobSheetPrintPage');
+const JobsPage = page(() => import('@/features/jobs/JobsPage'), 'JobsPage');
+const NewJobPage = page(() => import('@/features/jobs/NewJobPage'), 'NewJobPage');
+const BrandsPage = page(() => import('@/features/catalog/BrandsPage'), 'BrandsPage');
+const FaultCategoriesPage = page(() => import('@/features/catalog/FaultCategoriesPage'), 'FaultCategoriesPage');
+const FaultsPage = page(() => import('@/features/catalog/FaultsPage'), 'FaultsPage');
+const ModelsPage = page(() => import('@/features/catalog/ModelsPage'), 'ModelsPage');
+const PartRequestsPage = page(() => import('@/features/inventory/PartRequestsPage'), 'PartRequestsPage');
+const StockLedgerPage = page(() => import('@/features/inventory/StockLedgerPage'), 'StockLedgerPage');
+const StockPage = page(() => import('@/features/inventory/StockPage'), 'StockPage');
+const StockTransfersPage = page(() => import('@/features/inventory/StockTransfersPage'), 'StockTransfersPage');
+const ShopSettingsPage = page(() => import('@/features/settings/ShopSettingsPage'), 'ShopSettingsPage');
+const DiagnosisFindingsPage = page(() => import('@/features/settings/DiagnosisFindingsPage'), 'DiagnosisFindingsPage');
+const JobListColumnsPage = page(() => import('@/features/settings/JobListColumnsPage'), 'JobListColumnsPage');
+const BranchesPage = page(() => import('@/features/masters/BranchesPage'), 'BranchesPage');
+const CitiesPage = page(() => import('@/features/masters/CitiesPage'), 'CitiesPage');
+const StatesPage = page(() => import('@/features/masters/StatesPage'), 'StatesPage');
+const StaffPage = page(() => import('@/features/staff/StaffPage'), 'StaffPage');
+const MyRemindersPage = page(() => import('@/features/reminders/MyRemindersPage'), 'MyRemindersPage');
+const PurchaseOrdersPage = page(() => import('@/features/purchase/PurchaseOrdersPage'), 'PurchaseOrdersPage');
+const PurchaseBillsPage = page(() => import('@/features/purchase/PurchaseBillsPage'), 'PurchaseBillsPage');
+const SupplyReportPage = page(() => import('@/features/purchase/SupplyReportPage'), 'SupplyReportPage');
+const AreaStatsPage = page(() => import('@/features/reports/AreaStatsPage'), 'AreaStatsPage');
+const InventoryReportsPage = page(() => import('@/features/reports/InventoryReportsPage'), 'InventoryReportsPage');
+const PartsCatalogPage = page(() => import('@/features/catalog/PartsCatalogPage'), 'PartsCatalogPage');
+
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },

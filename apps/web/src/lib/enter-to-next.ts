@@ -19,6 +19,14 @@ export function focusNextField(from: HTMLElement): boolean {
   const next = fields[fields.indexOf(from) + 1];
   if (!next) return false;
   next.focus();
+  // A dropdown opens its list straight away (a Combobox opens on focus by itself).
+  if (next instanceof HTMLSelectElement) {
+    try {
+      next.showPicker();
+    } catch {
+      /* older browsers: focus is enough */
+    }
+  }
   if (next instanceof HTMLInputElement && /^(text|search|tel|email|url|password|number|)$/.test(next.type)) next.select?.();
   return true;
 }
