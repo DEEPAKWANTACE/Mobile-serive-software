@@ -158,6 +158,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   }, [branchArea, getValues, setArea]);
   const modelId = watch('deviceModelId');
   const partsInputRef = useRef<HTMLInputElement>(null);
+  const modelInputRef = useRef<HTMLInputElement>(null);
   const jobType = watch('jobType');
   const loanerPhone = watch('loanerPhone');
   const loanerBrandId = watch('loanerBrandId');
@@ -470,6 +471,8 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
                       onChange={(v) => {
                         field.onChange(v);
                         setValue('deviceModelId', null);
+                        // Next step: the model list of this brand opens.
+                        if (v) setTimeout(() => modelInputRef.current?.focus(), 0);
                       }}
                       placeholder="Type brand, e.g. Vivo"
                       invalid={!!errors.brandId}
@@ -491,6 +494,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
                         if (v) setTimeout(() => partsInputRef.current?.focus(), 0);
                       }}
                       disabled={!brandId}
+                      inputRef={modelInputRef}
                       placeholder={brandId ? 'Type model, e.g. Y20' : 'Select brand first'}
                       invalid={!!errors.deviceModelId}
                       emptyText="Model not found — ask admin to add it"

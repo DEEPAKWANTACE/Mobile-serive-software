@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -12,6 +12,7 @@ import { SuggestInput } from '@/components/ui/SuggestInput';
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions, useSave } from '@/lib/crud';
 import { handleFormError } from '@/lib/form-errors';
+import { focusNextField } from '@/lib/enter-to-next';
 
 const COLOURS = ['Black', 'White', 'Blue', 'Green', 'Gold', 'Silver', 'Grey', 'Red', 'Purple', 'Pink', 'Yellow', 'Orange'];
 
@@ -56,6 +57,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
   const shownLinks = links.length ? links : [blankLink];
   const setLink = (i: number, l: PartCategoryLink) => setLinks((cur) => (cur.length ? cur : [blankLink]).map((x, j) => (j === i ? l : x)));
   const cats = useQuery({ queryKey: ['part-categories', scope], queryFn: () => api.get<PartCategoryDto[]>(`/parts/categories?${toQueryString({ ...scope, branchId: scopeBranch ?? undefined })}`) });
+  const formId = useId();
   const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const catOptions = (cats.data ?? []).map((c) => c.name);
   const subOptionsOf = (category: string) => ((cats.data ?? []).find((c) => sameName(c.name, category))?.subcategories ?? []).map((s) => s.name);
@@ -106,7 +108,24 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
               <div key={i} className="flex items-center gap-2">
                 <select
                   value={l.category}
-                  onChange={(e) => setLink(i, { category: e.target.value, subcategory: null })}
+                  onChange={(e) => {
+                    const category = e.target.value;
+                    const from = e.currentTarget;
+                    setLink(i, { category, subcategory: null });
+                    if (!category) return;
+                    // Next step: its subcategory list opens; with no subcategories, move on to the next field.
+                    setTimeout(() => {
+                      const sub = document.getElementById(`${formId}-sub-${i}`) as HTMLSelectElement | null;
+                      if (sub && subOptionsOf(category).length) {
+                        sub.focus();
+                        try {
+                          sub.showPicker();
+                        } catch {
+                          /* older browsers: focus is enough */
+                        }
+                      } else focusNextField(sub ?? from);
+                    }, 0);
+                  }}
                   aria-label={`Category ${i + 1}`}
                   className={inputClass}
                 >
@@ -115,6 +134,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
                   {catOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
                 {l.category && <select
+                  id={`${formId}-sub-${i}`}
                   value={l.subcategory ?? ''}
                   onChange={(e) => setLink(i, { ...l, subcategory: e.target.value || null })}
                   aria-label={`Subcategory ${i + 1}`}
@@ -208,6 +228,7 @@ function FitRow({ index, fit, brands, onChange, onRemove }: {
   /** Omitted for the blank starter row (nothing to remove). */
   onRemove?: () => void;
 }) {
+  const modelRef = useRef<HTMLInputElement>(null);
   const { items: models } = useOptions<ModelDto>('models', { brandId: fit.brandId }, { enabled: !!fit.brandId });
   const brandOptions = brands.map((b) => ({ value: b.id, label: b.name }));
   if (fit.brandId && !brands.some((b) => b.id === fit.brandId)) brandOptions.unshift({ value: fit.brandId, label: fit.brandName ?? 'Selected brand' });
@@ -216,12 +237,19 @@ function FitRow({ index, fit, brands, onChange, onRemove }: {
   return (
     <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1" aria-label={`Brand ${index + 1}`}>
-        <Combobox value={fit.brandId} onChange={(v) => onChange({ brandId: v, deviceModelId: null })} placeholder="Type brand, e.g. Samsung" options={brandOptions} />
+        <Combobox
+          value={fit.brandId}
+          onChange={(v) => {
+            onChange({ brandId: v, deviceModelId: null });
+            // Next step: the model list of this brand opens.
+            if (v) setTimeout(() => modelRef.current?.focus(), 0);
+          }} placeholder="Type brand, e.g. Samsung" options={brandOptions} />
       </div>
       {fit.brandId && <div className="min-w-0 flex-1" aria-label={`Model ${index + 1}`}>
         <Combobox
           value={fit.deviceModelId ?? ''}
           onChange={(v) => onChange({ brandId: fit.brandId, deviceModelId: v || null })}
+          inputRef={modelRef}
           placeholder="Any model · type to pick one"
           emptyText="Model not found"
           options={modelOptions}
