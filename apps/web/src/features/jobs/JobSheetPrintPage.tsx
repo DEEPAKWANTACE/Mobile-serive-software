@@ -163,9 +163,9 @@ function Sheet({ job, copy }: { job: JobDto; copy: 'customer' | 'office' }) {
       <Row label="Date"><span className="whitespace-nowrap">{formatDateTime(job.createdAt)}</span></Row>
       <Row label="Job No."><span className="font-mono whitespace-nowrap">{serial(job.jobNumber)}</span></Row>
       <Row label="Customer">{job.customer.name}</Row>
-      <Row label="Mobile"><span className="whitespace-nowrap">{job.customer.phone}</span></Row>
+      <Row label="Mobile"><span className="inline-block whitespace-nowrap rounded border-2 border-black bg-gray-200 px-1.5 font-mono text-[17px] font-extrabold tracking-wide print:px-1 print:text-[13px]">{job.customer.phone}</span></Row>
       <Row label="Address">{[job.customer.address, job.customer.village, job.customer.city].filter(Boolean).join(', ') || null}</Row>
-      <Row label="Alternate"><span className="whitespace-nowrap">{job.customer.altPhone}</span></Row>
+      <Row label="Alternate"><span className="whitespace-nowrap font-mono font-bold">{job.customer.altPhone}</span></Row>
       <Row label="Received as">{job.customerType === 'RETAILER' ? `Retailer${job.retailer ? ` · ${job.retailer}` : ''}` : 'Customer'}</Row>
       <Row label="Inwarder">{job.inwardBy?.name ?? job.createdBy.name}</Row>
       <Row label="Engineer">{job.assignedEngineer?.name}</Row>
