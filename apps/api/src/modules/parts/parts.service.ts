@@ -70,6 +70,11 @@ export async function setHidden(id: string, hidden: boolean, actor: Actor) {
   const part = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true, code: true, name: true } });
   if (part.branchId !== null) throw HttpError.badRequest('Only shared parts can be hidden; deactivate your own parts instead');
   if (hidden) {
+    // Stock the branch still holds would vanish from its lists: it has to be used or adjusted to 0 first.
+    const stock = await prisma.partStock.findUnique({ where: { partId_branchId: { partId: id, branchId } }, select: { quantity: true } });
+    if (stock && stock.quantity > 0) {
+      throw HttpError.conflict(`${part.code} has ${stock.quantity} in stock at this branch. Use or adjust the stock to 0 first.`);
+    }
     await prisma.branchHiddenPart.upsert({ where: { branchId_partId: { branchId, partId: id } }, create: { branchId, partId: id }, update: {} });
   } else {
     await prisma.branchHiddenPart.deleteMany({ where: { branchId, partId: id } });

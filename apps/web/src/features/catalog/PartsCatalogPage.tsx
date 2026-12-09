@@ -179,7 +179,7 @@ export function PartsCatalogPage() {
             <h2 className="font-semibold text-slate-900">
               {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : brand ? `${brand.name} parts` : 'All parts'}
               {showInactive && ' (inactive)'}
-              {showHidden && ' (hidden from this branch)'}
+              {showHidden && ' (deleted from this branch)'}
               {parts.data && <span className="ml-1.5 text-sm font-normal text-slate-500">({parts.data.total})</span>}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
@@ -187,7 +187,7 @@ export function PartsCatalogPage() {
               <select value={view} onChange={(e) => (setView(e.target.value as typeof view), setPage(1), setSelected(new Set()))} aria-label="Part status" className={`${inputClass} w-36! py-1.5!`}>
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
-                {canHide && <option value="hidden">Hidden here</option>}
+                {canHide && <option value="hidden">Deleted here</option>}
               </select>
             )}
             {canEdit && (
@@ -213,11 +213,12 @@ export function PartsCatalogPage() {
               onSelectedChange={setSelected}
               noun="part"
               actions={showHidden ? [
-                { label: 'Show again in this branch', run: (id) => api.post(`/parts/${id}/unhide`, {}) },
+                { label: 'Restore to this branch', run: (id) => api.post(`/parts/${id}/unhide`, {}) },
               ] : [
                 ...(canHide ? [{
-                  label: 'Hide from this branch',
-                  confirm: 'Shared parts are hidden from this branch’s lists only; other branches still see them. Find them later under "Hidden here". Your own parts are skipped: deactivate or delete those.',
+                  label: 'Delete from this branch',
+                  danger: true,
+                  confirm: 'Shared parts are deleted for this branch only: other branches keep them, and old jobs and stock records are not touched. Bring them back any time under "Deleted here". Your own parts are skipped: use Delete for those.',
                   run: (id: string) => api.post(`/parts/${id}/hide`, {}),
                 }] : []),
                 ...activeActions('parts'),
@@ -321,21 +322,39 @@ function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
   );
 }
 
-/** Branch staff can't change a shared part, but can hide it from their own branch's lists (or show it again). */
+/**
+ * Branch staff can't change a shared part (it belongs to every branch), but can delete it for their own branch:
+ * it disappears from this branch's lists only and can be restored under "Deleted here".
+ */
 function HidePartButton({ id, name, hidden }: { id: string; name: string; hidden: boolean }) {
+  const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const toggle = useMutation({
     mutationFn: () => api.post(`/parts/${id}/${hidden ? 'unhide' : 'hide'}`, {}),
     onSuccess: () => {
-      toast.success(hidden ? `${name} shown again in this branch` : `${name} hidden from this branch`);
+      toast.success(hidden ? `${name} restored to this branch` : `${name} deleted from this branch`);
+      setOpen(false);
       void queryClient.invalidateQueries();
     },
     onError: (err) => toast.error(err.message),
   });
+  if (hidden) {
+    return <Button variant="link" loading={toggle.isPending} onClick={() => toggle.mutate()}>Restore</Button>;
+  }
   return (
-    <Button variant="link" loading={toggle.isPending} onClick={() => toggle.mutate()} title={hidden ? undefined : 'Shared part: hide it from this branch only'}>
-      {hidden ? 'Show again' : 'Hide'}
-    </Button>
+    <>
+      <Button variant="link" className="text-red-600!" onClick={() => setOpen(true)} title="Shared part: delete it for this branch only">Delete</Button>
+      <ConfirmDialog
+        open={open}
+        title={`Delete ${name} from this branch?`}
+        message="This is a shared part, so it is deleted for this branch only. Other branches keep it, and old jobs and stock records are not touched. You can restore it any time under “Deleted here”."
+        confirmLabel="Delete from this branch"
+        danger
+        loading={toggle.isPending}
+        onConfirm={() => toggle.mutate()}
+        onClose={() => setOpen(false)}
+      />
+    </>
   );
 }
 
