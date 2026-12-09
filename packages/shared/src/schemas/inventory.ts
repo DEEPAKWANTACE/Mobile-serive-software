@@ -26,6 +26,11 @@ export const parseLink = (s: string): PartCategoryLink => {
 /** "Combo › Vivo Combo" for display. */
 export const linkLabel = (l: PartCategoryLink) => (l.subcategory ? `${l.category} › ${l.subcategory}` : l.category);
 
+/** A phone a part fits: a brand and model, or a brand alone (any model of it). */
+export type PartFitDto = { brand: { id: string; name: string }; model: { id: string; name: string } | null };
+const partFitSchema = z.object({ brandId: z.uuid('Pick a brand'), deviceModelId: z.uuid().nullish() });
+export type PartFitData = z.output<typeof partFitSchema>;
+
 const categoryLinkSchema = z.object({
   category: z.string().trim().min(1, 'Pick a category').max(100),
   subcategory: optionalText(100).transform((v) => v || null),
@@ -42,6 +47,8 @@ const partBaseSchema = z.object({
   color: optionalText(50),
   brandId: z.uuid().nullish(),
   deviceModelId: z.uuid().nullish(),
+  /** Every phone the part fits; empty = any phone. The first one is the main brand / model. */
+  fits: z.array(partFitSchema).max(50).optional(),
   sellingPrice: priceAmount,
   branchSalePrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   costPrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
@@ -79,6 +86,8 @@ export type PartDto = {
   isGlobal: boolean;
   brand: { id: string; name: string } | null;
   model: { id: string; name: string } | null;
+  /** Every phone the part fits (the first is `brand` / `model`); empty = any phone. */
+  fits: PartFitDto[];
   sellingPrice: number;
   branchSalePrice: number | null;
   costPrice: number | null;

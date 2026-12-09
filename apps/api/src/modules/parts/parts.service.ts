@@ -1,4 +1,4 @@
-import { linkKey, parseLink, ROLES, type PartCategoryLink, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
+import { linkKey, parseLink, ROLES, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -23,12 +23,17 @@ export const partSelect = {
   isActive: true,
   brand: { select: { id: true, name: true } },
   deviceModel: { select: { id: true, name: true } },
+  fits: {
+    select: { brand: { select: { id: true, name: true } }, deviceModel: { select: { id: true, name: true } } },
+    orderBy: { sortOrder: 'asc' },
+  },
 } satisfies Prisma.PartSelect;
 
 type Row = Prisma.PartGetPayload<{ select: typeof partSelect }>;
 
-export const toPartDto = ({ deviceModel, sellingPrice, branchSalePrice, costPrice, categories, ...p }: Row): PartDto => ({
+export const toPartDto = ({ deviceModel, sellingPrice, branchSalePrice, costPrice, categories, fits, ...p }: Row): PartDto => ({
   ...p,
+  fits: fits.map((f) => ({ brand: f.brand, model: f.deviceModel })),
   categories: categories.map(parseLink),
   model: deviceModel,
   sellingPrice: sellingPrice.toNumber(),
@@ -41,6 +46,24 @@ export const toPartDto = ({ deviceModel, sellingPrice, branchSalePrice, costPric
 const hidingBranch = (actor: Actor, query: { branchId?: string; scope?: string }) =>
   query.scope === 'global' ? null : (actor.branchId ?? query.branchId ?? null);
 
+/**
+ * Parts that fit the brand / model asked for, through any of their fits. A model also matches parts that fit its
+ * whole brand (a fit with no model).
+ */
+export const fitsFilter = (q: { brandId?: string; deviceModelId?: string }): Prisma.PartWhereInput => {
+  if (q.deviceModelId) {
+    return {
+      fits: {
+        some: {
+          ...(q.brandId && { brandId: q.brandId }),
+          OR: [{ deviceModelId: q.deviceModelId }, { deviceModelId: null, brand: { models: { some: { id: q.deviceModelId } } } }],
+        },
+      },
+    };
+  }
+  return q.brandId ? { fits: { some: { brandId: q.brandId } } } : {};
+};
+
 /** Leaves out shared parts that `branchId` has hidden, or with `only` lists just those. */
 export const notHiddenIn = (branchId: string | null | undefined, only?: boolean): Prisma.PartWhereInput =>
   branchId ? { hiddenIn: only ? { some: { branchId } } : { none: { branchId } } } : {};
@@ -50,8 +73,7 @@ export async function list(query: PartListQuery, actor: Actor) {
     ...catalogWhere(actor, query),
     ...notHiddenIn(hidingBranch(actor, query), query.hidden),
     isActive: query.isActive,
-    brandId: query.brandId,
-    deviceModelId: query.deviceModelId,
+    ...fitsFilter(query),
     ...(query.search && { OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }),
   };
   const [rows, total] = await prisma.$transaction([
@@ -98,12 +120,39 @@ export async function lookup(code: string, actor: Actor, branchId?: string): Pro
   return { ...toPartDto(part), stock };
 }
 
-async function assertModelMatchesBrand(data: { brandId?: string | null; deviceModelId?: string | null }) {
-  if (!data.deviceModelId) return;
-  const model = await prisma.deviceModel.findUnique({ where: { id: data.deviceModelId }, select: { brandId: true } });
-  if (!model || (data.brandId && model.brandId !== data.brandId)) {
-    throw HttpError.badRequest('Invalid request', { deviceModelId: ['Model does not belong to the selected brand'] });
+async function assertModelMatchesBrand(data: { brandId?: string | null; deviceModelId?: string | null; fits?: PartFitData[] }) {
+  const pairs = data.fits ?? (data.deviceModelId ? [{ brandId: data.brandId ?? null, deviceModelId: data.deviceModelId }] : []);
+  const ids = pairs.map((p) => p.deviceModelId).filter((id): id is string => !!id);
+  if (!ids.length) return;
+  const models = new Map((await prisma.deviceModel.findMany({ where: { id: { in: ids } }, select: { id: true, brandId: true } })).map((m) => [m.id, m.brandId]));
+  for (const p of pairs) {
+    if (!p.deviceModelId) continue;
+    const brandId = models.get(p.deviceModelId);
+    if (!brandId || (p.brandId && brandId !== p.brandId)) {
+      throw HttpError.badRequest('Invalid request', { fits: ['A model does not belong to the brand picked next to it'] });
+    }
   }
+}
+
+/**
+ * The phones a part fits: the list sent, or (older screens) the single brand / model. Duplicates are dropped;
+ * the first fit becomes the part's main brand / model.
+ */
+function fitFields(data: { brandId?: string | null; deviceModelId?: string | null; fits?: PartFitData[] }) {
+  let fits = data.fits;
+  if (!fits && (data.brandId !== undefined || data.deviceModelId !== undefined)) {
+    fits = data.brandId ? [{ brandId: data.brandId, deviceModelId: data.deviceModelId ?? null }] : [];
+  }
+  if (!fits) return null;
+  const seen = new Set<string>();
+  const unique = fits.filter((f) => {
+    const k = `${f.brandId}:${f.deviceModelId ?? ''}`;
+    return !seen.has(k) && seen.add(k);
+  });
+  return {
+    columns: { brandId: unique[0]?.brandId ?? null, deviceModelId: unique[0]?.deviceModelId ?? null },
+    rows: unique.map((f, i) => ({ brandId: f.brandId, deviceModelId: f.deviceModelId ?? null, sortOrder: i })),
+  };
 }
 
 /**
@@ -145,8 +194,9 @@ function categoryFields(data: { category?: string | null; subcategory?: string |
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
-  const { branchId: _ignored, code: typed, categories: _links, ...rest } = data;
-  const fields = { ...rest, ...categoryFields(data) };
+  const { branchId: _ignored, code: typed, categories: _links, fits: _fits, ...rest } = data;
+  const fit = fitFields(data);
+  const fields = { ...rest, ...categoryFields(data), ...fit?.columns, ...(fit?.rows.length && { fits: { create: fit.rows } }) };
   // A blank code gets the next free number; retry if someone else took it at the same moment.
   for (let attempt = 0; ; attempt++) {
     const code = typed ?? (await nextCode());
@@ -206,8 +256,9 @@ export async function update(id: string, data: PartUpdateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const current = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true } });
   assertCatalogRow(actor, current.branchId, { store: true });
-  const { branchId: _ignored, categories: _links, ...rest } = data;
-  const changes = { ...rest, ...categoryFields(data) };
+  const { branchId: _ignored, categories: _links, fits: _fits, ...rest } = data;
+  const fit = fitFields(data);
+  const changes = { ...rest, ...categoryFields(data), ...fit?.columns, ...(fit && { fits: { deleteMany: {}, create: fit.rows } }) };
   return prisma.$transaction(async (tx) => {
     const row = await tx.part.update({ where: { id }, data: changes, select: partSelect });
     await recordAudit(
@@ -229,8 +280,7 @@ export async function ccoCatalogStock(query: PartListQuery, actor: Actor) {
     ...catalogWhere(actor, query),
     ...notHiddenIn(hidingBranch(actor, query), query.hidden),
     isActive: manages && query.isActive !== undefined ? query.isActive : true,
-    brandId: query.brandId,
-    deviceModelId: query.deviceModelId,
+    ...fitsFilter(query),
     ...(query.search && {
       OR: [
         { code: contains(query.search) },

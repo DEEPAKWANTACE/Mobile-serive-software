@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
+import { Combobox } from '@/components/ui/Combobox';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { api } from '@/lib/api-client';
@@ -29,16 +30,20 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
       name: part?.name ?? '',
       color: part?.color ?? '',
       branchId: scopeBranch,
-      brandId: part ? (part.brand?.id ?? null) : (defaults?.brandId ?? null),
-      deviceModelId: part ? (part.model?.id ?? null) : (defaults?.deviceModelId ?? null),
       sellingPrice: part?.sellingPrice ?? ('' as unknown as number),
       branchSalePrice: part?.branchSalePrice ?? ('' as unknown as number),
       costPrice: part?.costPrice ?? ('' as unknown as number),
       reorderLevel: part?.reorderLevel ?? 1,
     },
   });
-  const brandId = watch('brandId');
-  const deviceModelId = watch('deviceModelId');
+  // Every phone the part fits (none = any phone). Starts with the catalogue's brand / model for a new part.
+  type Fit = { brandId: string; deviceModelId: string | null; brandName?: string; modelName?: string };
+  const [fits, setFits] = useState<Fit[]>(() =>
+    part
+      ? part.fits.map((f) => ({ brandId: f.brand.id, deviceModelId: f.model?.id ?? null, brandName: f.brand.name, modelName: f.model?.name }))
+      : defaults?.brandId ? [{ brandId: defaults.brandId, deviceModelId: defaults.deviceModelId }] : [],
+  );
+  const setFit = (i: number, f: Fit) => setFits((cur) => cur.map((x, j) => (j === i ? f : x)));
   // Every category the part is listed under (none is fine). The first one is its main category.
   const [links, setLinks] = useState<PartCategoryLink[]>(() => part?.categories ?? []);
   const setLink = (i: number, l: PartCategoryLink) => setLinks((cur) => cur.map((x, j) => (j === i ? l : x)));
@@ -46,7 +51,6 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
   const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const catOptions = (cats.data ?? []).map((c) => c.name);
   const subOptionsOf = (category: string) => ((cats.data ?? []).find((c) => sameName(c.name, category))?.subcategories ?? []).map((s) => s.name);
-  const { items: models } = useOptions<ModelDto>('models', { brandId: brandId ?? '' }, { enabled: !!brandId });
 
   // New part: fill in the lowest free code (1, 2, 3 …); staff can still type their own.
   const nextCode = useQuery({ queryKey: ['parts', 'next-code'], queryFn: () => api.get<{ code: string }>('/parts/next-code'), enabled: !part, staleTime: 0 });
@@ -56,7 +60,14 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
 
   const onSubmit = handleSubmit((data) =>
     save.mutate(
-      { id: part?.id, data: { ...data, categories: links.filter((l) => l.category.trim()) } },
+      {
+        id: part?.id,
+        data: {
+          ...data,
+          categories: links.filter((l) => l.category.trim()),
+          fits: fits.filter((f) => f.brandId).map((f) => ({ brandId: f.brandId, deviceModelId: f.deviceModelId })),
+        },
+      },
       {
         onSuccess: () => {
           toast.success(part ? 'Part updated' : 'Part added');
@@ -131,32 +142,33 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         <input {...register('color')} list="part-color-list" className={inputClass} />
         <datalist id="part-color-list">{['Black', 'Blue', 'Green', 'Gold', 'White', 'Silver', 'Red'].map((c) => <option key={c} value={c} />)}</datalist>
       </Field>
-      <Field label="Brand" hint="Optional — leave blank for universal parts">
-        <select
-          {...register('brandId', { setValueAs: (v: string | null) => v || null, onChange: () => setValue('deviceModelId', null) })}
-          value={brandId ?? ''}
-          className={inputClass}
+      <div className="sm:col-span-2">
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-sm font-medium text-slate-700">Fits these phones</span>
+          <span className="text-xs text-slate-500">Optional · add every brand / model it fits · model blank = any model of the brand</span>
+        </div>
+        {fits.length === 0 && <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-500">Any phone (universal part).</p>}
+        <div className="space-y-2">
+          {fits.map((f, i) => (
+            <FitRow
+              key={i}
+              index={i}
+              fit={f}
+              brands={brands}
+              onChange={(next) => setFit(i, next)}
+              onRemove={() => setFits((cur) => cur.filter((_, j) => j !== i))}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setFits((cur) => [...cur, { brandId: '', deviceModelId: null }])}
+          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
         >
-          <option value="">Any brand</option>
-          {brandId && !brands.some((b) => b.id === brandId) && <option value={brandId}>{part?.brand?.name ?? 'Selected brand'}</option>}
-          {brands.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Model" error={errors.deviceModelId?.message}>
-        <select {...register('deviceModelId', { setValueAs: (v: string | null) => v || null })} value={deviceModelId ?? ''} disabled={!brandId} className={inputClass}>
-          <option value="">Any model</option>
-          {deviceModelId && !models.some((m) => m.id === deviceModelId) && <option value={deviceModelId}>{part?.model?.id === deviceModelId ? part.model.name : 'Selected model'}</option>}
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </Field>
+          <Plus className="size-4" aria-hidden /> Add brand / model
+        </button>
+        {errors.deviceModelId?.message && <p className="mt-1 text-xs text-red-600">{errors.deviceModelId.message}</p>}
+      </div>
       <Field label="Customer Rate (₹)" required error={errors.sellingPrice?.message} hint="Final selling rate to customer">
         <input {...register('sellingPrice')} inputMode="decimal" className={inputClass} />
       </Field>
@@ -173,5 +185,40 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         <FormActions onCancel={onDone} loading={save.isPending} />
       </div>
     </form>
+  );
+}
+
+/** One phone the part fits: brand (type to search) and model of that brand (blank = any model). */
+function FitRow({ index, fit, brands, onChange, onRemove }: {
+  index: number;
+  fit: { brandId: string; deviceModelId: string | null; brandName?: string; modelName?: string };
+  brands: BrandDto[];
+  onChange: (f: { brandId: string; deviceModelId: string | null }) => void;
+  onRemove: () => void;
+}) {
+  const { items: models } = useOptions<ModelDto>('models', { brandId: fit.brandId }, { enabled: !!fit.brandId });
+  const brandOptions = brands.map((b) => ({ value: b.id, label: b.name }));
+  if (fit.brandId && !brands.some((b) => b.id === fit.brandId)) brandOptions.unshift({ value: fit.brandId, label: fit.brandName ?? 'Selected brand' });
+  const modelOptions = [{ value: '', label: 'Any model of this brand' }, ...models.map((m) => ({ value: m.id, label: m.name }))];
+  if (fit.deviceModelId && !models.some((m) => m.id === fit.deviceModelId)) modelOptions.push({ value: fit.deviceModelId, label: fit.modelName ?? 'Selected model' });
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1" aria-label={`Brand ${index + 1}`}>
+        <Combobox value={fit.brandId} onChange={(v) => onChange({ brandId: v, deviceModelId: null })} placeholder="Type brand, e.g. Samsung" options={brandOptions} />
+      </div>
+      <div className="min-w-0 flex-1" aria-label={`Model ${index + 1}`}>
+        <Combobox
+          value={fit.deviceModelId ?? ''}
+          onChange={(v) => onChange({ brandId: fit.brandId, deviceModelId: v || null })}
+          disabled={!fit.brandId}
+          placeholder={fit.brandId ? 'Any model · type to pick one' : 'Pick the brand first'}
+          emptyText="Model not found"
+          options={modelOptions}
+        />
+      </div>
+      <button type="button" onClick={onRemove} aria-label={`Remove phone ${index + 1}`} title="Remove" className="rounded-full p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
+        <X className="size-4" aria-hidden />
+      </button>
+    </div>
   );
 }

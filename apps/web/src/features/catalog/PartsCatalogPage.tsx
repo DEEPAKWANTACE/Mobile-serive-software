@@ -93,7 +93,7 @@ export function PartsCatalogPage() {
           <span className="font-medium text-slate-900">{p.name}</span>
           {p.color && <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{p.color}</span>}
           {p.categories.length > 0 && <span className="block text-xs text-slate-500">{p.categories.map(linkLabel).join(' · ')}</span>}
-          {!modelId && <span className="block text-xs text-slate-500">{[p.brand?.name, p.model?.name].filter(Boolean).join(' ') || 'Any phone'}</span>}
+          <span className="block text-xs text-slate-500">{p.fits.length ? p.fits.map((f) => `${f.brand.name} ${f.model?.name ?? '(any model)'}`).join(' · ') : 'Any phone'}</span>
         </span>
       ),
     },

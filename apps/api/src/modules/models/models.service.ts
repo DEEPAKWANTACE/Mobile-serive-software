@@ -21,19 +21,19 @@ const select = {
   name: true,
   isActive: true,
   brand: { select: { id: true, name: true, branchId: true } },
-  _count: { select: { parts: true } },
+  _count: { select: { partFits: true } },
 } satisfies Prisma.DeviceModelSelect;
 
 /** Same as `select`, but counts only the parts the viewer sees in the catalogue. */
 const listSelect = (actor: Actor, query: ModelListQuery) =>
-  ({ ...select, _count: { select: { parts: { where: visiblePartsWhere(actor, query) } } } }) satisfies Prisma.DeviceModelSelect;
+  ({ ...select, _count: { select: { partFits: { where: { part: visiblePartsWhere(actor, query) } } } } }) satisfies Prisma.DeviceModelSelect;
 
 type Row = Prisma.DeviceModelGetPayload<{ select: typeof select }>;
 
 const toDto = ({ _count, brand, ...m }: Row): ModelDto => ({
   ...m,
   brand: { id: brand.id, name: brand.name },
-  partCount: _count.parts,
+  partCount: _count.partFits,
   branchId: brand.branchId,
   isGlobal: brand.branchId === null,
 });

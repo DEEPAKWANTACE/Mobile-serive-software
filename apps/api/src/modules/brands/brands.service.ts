@@ -12,16 +12,15 @@ const select = {
   branchId: true,
   name: true,
   isActive: true,
-  _count: { select: { models: true, parts: true } },
+  _count: { select: { models: true } },
 } satisfies Prisma.BrandSelect;
 
 /** Same as `select`, but counts only the parts the viewer sees in the catalogue. */
-const listSelect = (actor: Actor, query: CatalogListQuery) =>
-  ({ ...select, _count: { select: { models: true, parts: { where: visiblePartsWhere(actor, query) } } } }) satisfies Prisma.BrandSelect;
+
 
 type Row = Prisma.BrandGetPayload<{ select: typeof select }>;
 
-const toDto = ({ _count, ...b }: Row): BrandDto => ({ ...b, modelCount: _count.models, partCount: _count.parts, isGlobal: b.branchId === null });
+const toDto = ({ _count, ...b }: Row, partCount = 0): BrandDto => ({ ...b, modelCount: _count.models, partCount, isGlobal: b.branchId === null });
 
 export async function list(query: CatalogListQuery, actor: Actor) {
   const where: Prisma.BrandWhereInput = {
@@ -30,10 +29,16 @@ export async function list(query: CatalogListQuery, actor: Actor) {
     ...(query.search && { name: contains(query.search) }),
   };
   const [rows, total] = await prisma.$transaction([
-    prisma.brand.findMany({ where, select: listSelect(actor, query), orderBy: { name: 'asc' }, ...pageArgs(query) }),
+    prisma.brand.findMany({ where, select, orderBy: { name: 'asc' }, ...pageArgs(query) }),
     prisma.brand.count({ where }),
   ]);
-  return toPage(rows.map(toDto), total, query);
+  // Parts that fit each brand (a part fitting two models of a brand counts once), among those the viewer sees.
+  const pairs = rows.length
+    ? await prisma.partFit.groupBy({ by: ['brandId', 'partId'], where: { brandId: { in: rows.map((r) => r.id) }, part: visiblePartsWhere(actor, query) } })
+    : [];
+  const counts = new Map<string, number>();
+  for (const p of pairs) counts.set(p.brandId, (counts.get(p.brandId) ?? 0) + 1);
+  return toPage(rows.map((r) => toDto(r, counts.get(r.id) ?? 0)), total, query);
 }
 
 export async function create(data: BrandCreateData, actor: Actor) {
@@ -87,6 +92,7 @@ export async function promoteBrandToGlobal(db: Db, brandId: string) {
     if (existing.has(m.name.toLowerCase())) continue;
     await db.deviceModel.update({ where: { id: m.id }, data: { brandId: global.id } });
     await db.part.updateMany({ where: { deviceModelId: m.id, brandId: brand.id }, data: { brandId: global.id } });
+    await db.partFit.updateMany({ where: { deviceModelId: m.id, brandId: brand.id }, data: { brandId: global.id } });
     existing.add(m.name.toLowerCase());
     moved += 1;
   }
