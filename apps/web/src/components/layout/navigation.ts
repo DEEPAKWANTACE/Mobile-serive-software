@@ -1,4 +1,51 @@
 import { ROLES, type Role } from '@msm/shared';
+import {
+  ArrowLeftRight, BarChart3, BellRing, BookOpen, Boxes, Building, Building2, Circle, ClipboardList, Columns3, FilePlus2,
+  FolderTree, Inbox, Lightbulb, Map as MapIcon, MapPin, MapPinned, NotebookPen, PhoneCall, PieChart, ReceiptText, ScrollText, Shapes,
+  ShieldCheck, ShoppingCart, SlidersHorizontal, Smartphone, Stethoscope, Store, Tag, TriangleAlert, Truck, Undo2, Users,
+  Wallet, LayoutDashboard, ChartNoAxesColumn, type LucideIcon,
+} from 'lucide-react';
+
+/** Sidebar icon for each page (by path). */
+const NAV_ICONS: Record<string, LucideIcon> = {
+  '/': LayoutDashboard,
+  '/reminders': BellRing,
+  '/jobs': ClipboardList,
+  '/entries': NotebookPen,
+  '/staff': Users,
+  '/engineer-report': BarChart3,
+  '/jobs/new': FilePlus2,
+  '/parts-catalogue': BookOpen,
+  '/rwr': Undo2,
+  '/l4': Building2,
+  '/calling': PhoneCall,
+  '/accounts/day-book': Wallet,
+  '/branch-insights': Lightbulb,
+  '/reports': PieChart,
+  '/area-stats': MapPin,
+  '/catalog/brands': Tag,
+  '/catalog/models': Smartphone,
+  '/catalog/fault-categories': FolderTree,
+  '/catalog/faults': TriangleAlert,
+  '/central/purchase-bills': ReceiptText,
+  '/store/purchase-orders': ShoppingCart,
+  '/central/supplies': Truck,
+  '/store/requests': Inbox,
+  '/store/categories': Shapes,
+  '/store/stock': Boxes,
+  '/store/transfers': ArrowLeftRight,
+  '/store/ledger': ScrollText,
+  '/store/reports': ChartNoAxesColumn,
+  '/settings/shop': Store,
+  '/settings/diagnosis-findings': Stethoscope,
+  '/settings/job-list-columns': Columns3,
+  '/settings/manager-permissions': ShieldCheck,
+  '/settings/job-defaults': SlidersHorizontal,
+  '/masters/branches': Building,
+  '/masters/cities': MapPinned,
+  '/masters/states': MapIcon,
+};
+export const navIcon = (to: string): LucideIcon => NAV_ICONS[to] ?? Circle;
 
 export type NavItem = {
   label: string;
