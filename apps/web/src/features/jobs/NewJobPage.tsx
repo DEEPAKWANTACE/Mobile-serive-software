@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -157,6 +157,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
     setArea({ ...branchArea, village: '' });
   }, [branchArea, getValues, setArea]);
   const modelId = watch('deviceModelId');
+  const partsInputRef = useRef<HTMLInputElement>(null);
   const jobType = watch('jobType');
   const loanerPhone = watch('loanerPhone');
   const loanerBrandId = watch('loanerBrandId');
@@ -484,7 +485,11 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
                   render={({ field }) => (
                     <Combobox
                       value={field.value ?? ''}
-                      onChange={field.onChange}
+                      onChange={(v) => {
+                        field.onChange(v);
+                        // Next step: pick the spare parts of this model; focusing opens the list.
+                        if (v) setTimeout(() => partsInputRef.current?.focus(), 0);
+                      }}
                       disabled={!brandId}
                       placeholder={brandId ? 'Type model, e.g. Y20' : 'Select brand first'}
                       invalid={!!errors.deviceModelId}
@@ -505,6 +510,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
               <QuotedPartsPicker
                 modelId={manualDevice ? null : (modelId || null)}
                 branchId={formBranch}
+                inputRef={partsInputRef}
                 value={quotedParts}
                 onChange={setQuotedParts}
               />

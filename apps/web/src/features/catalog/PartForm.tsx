@@ -43,10 +43,15 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
       ? part.fits.map((f) => ({ brandId: f.brand.id, deviceModelId: f.model?.id ?? null, brandName: f.brand.name, modelName: f.model?.name }))
       : defaults?.brandId ? [{ brandId: defaults.brandId, deviceModelId: defaults.deviceModelId }] : [],
   );
-  const setFit = (i: number, f: Fit) => setFits((cur) => cur.map((x, j) => (j === i ? f : x)));
+  // With none yet, one blank row is shown so the first phone needs no "Add" click; it only counts once filled in.
+  const blankFit: Fit = { brandId: '', deviceModelId: null };
+  const shownFits = fits.length ? fits : [blankFit];
+  const setFit = (i: number, f: Fit) => setFits((cur) => (cur.length ? cur : [blankFit]).map((x, j) => (j === i ? f : x)));
   // Every category the part is listed under (none is fine). The first one is its main category.
   const [links, setLinks] = useState<PartCategoryLink[]>(() => part?.categories ?? []);
-  const setLink = (i: number, l: PartCategoryLink) => setLinks((cur) => cur.map((x, j) => (j === i ? l : x)));
+  const blankLink: PartCategoryLink = { category: '', subcategory: null };
+  const shownLinks = links.length ? links : [blankLink];
+  const setLink = (i: number, l: PartCategoryLink) => setLinks((cur) => (cur.length ? cur : [blankLink]).map((x, j) => (j === i ? l : x)));
   const cats = useQuery({ queryKey: ['part-categories', scope], queryFn: () => api.get<PartCategoryDto[]>(`/parts/categories?${toQueryString({ ...scope, branchId: scopeBranch ?? undefined })}`) });
   const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const catOptions = (cats.data ?? []).map((c) => c.name);
@@ -91,9 +96,8 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
           <span className="text-sm font-medium text-slate-700">Categories</span>
           <span className="text-xs text-slate-500">Optional · a part can be in several · manage the list under Store → Part Categories</span>
         </div>
-        {links.length === 0 && <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-500">No category.</p>}
         <div className="space-y-2">
-          {links.map((l, i) => {
+          {shownLinks.map((l, i) => {
             const subs = subOptionsOf(l.category);
             return (
               <div key={i} className="flex items-center gap-2">
@@ -121,8 +125,9 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
                 <button
                   type="button"
                   onClick={() => setLinks((cur) => cur.filter((_, j) => j !== i))}
+                  disabled={!links.length}
                   aria-label={`Remove category ${i + 1}`}
-                  className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                  className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 disabled:invisible"
                 >
                   <X className="size-4" aria-hidden />
                 </button>
@@ -132,7 +137,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         </div>
         <button
           type="button"
-          onClick={() => setLinks((cur) => [...cur, { category: '', subcategory: null }])}
+          onClick={() => setLinks((cur) => [...(cur.length ? cur : [blankLink]), blankLink])}
           className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
         >
           <Plus className="size-4" aria-hidden /> Add category
@@ -145,24 +150,23 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
       <div className="sm:col-span-2">
         <div className="mb-1 flex items-center justify-between">
           <span className="text-sm font-medium text-slate-700">Fits these phones</span>
-          <span className="text-xs text-slate-500">Optional · add every brand / model it fits · model blank = any model of the brand</span>
+          <span className="text-xs text-slate-500">Optional · leave blank for any phone · model blank = any model of the brand</span>
         </div>
-        {fits.length === 0 && <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-500">Any phone (universal part).</p>}
         <div className="space-y-2">
-          {fits.map((f, i) => (
+          {shownFits.map((f, i) => (
             <FitRow
               key={i}
               index={i}
               fit={f}
               brands={brands}
               onChange={(next) => setFit(i, next)}
-              onRemove={() => setFits((cur) => cur.filter((_, j) => j !== i))}
+              onRemove={fits.length ? () => setFits((cur) => cur.filter((_, j) => j !== i)) : undefined}
             />
           ))}
         </div>
         <button
           type="button"
-          onClick={() => setFits((cur) => [...cur, { brandId: '', deviceModelId: null }])}
+          onClick={() => setFits((cur) => [...(cur.length ? cur : [blankFit]), blankFit])}
           className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
         >
           <Plus className="size-4" aria-hidden /> Add brand / model
@@ -194,7 +198,8 @@ function FitRow({ index, fit, brands, onChange, onRemove }: {
   fit: { brandId: string; deviceModelId: string | null; brandName?: string; modelName?: string };
   brands: BrandDto[];
   onChange: (f: { brandId: string; deviceModelId: string | null }) => void;
-  onRemove: () => void;
+  /** Omitted for the blank starter row (nothing to remove). */
+  onRemove?: () => void;
 }) {
   const { items: models } = useOptions<ModelDto>('models', { brandId: fit.brandId }, { enabled: !!fit.brandId });
   const brandOptions = brands.map((b) => ({ value: b.id, label: b.name }));
@@ -216,7 +221,7 @@ function FitRow({ index, fit, brands, onChange, onRemove }: {
           options={modelOptions}
         />
       </div>
-      <button type="button" onClick={onRemove} aria-label={`Remove phone ${index + 1}`} title="Remove" className="rounded-full p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
+      <button type="button" onClick={onRemove} disabled={!onRemove} aria-label={`Remove phone ${index + 1}`} title="Remove" className="rounded-full p-1.5 disabled:invisible text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
         <X className="size-4" aria-hidden />
       </button>
     </div>

@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { inputClass } from './Field';
 import { useFloatingList } from './floating';
 
-export type ComboOption = { value: string; label: string; hint?: string };
+/** `badge`: shown right after the label (e.g. stock); `hint`: pushed to the far right. */
+export type ComboOption = { value: string; label: string; hint?: string; badge?: ReactNode };
 
 type Props = {
   value: string;
@@ -13,6 +14,8 @@ type Props = {
   invalid?: boolean;
   emptyText?: string;
   onSearchChange?: (text: string) => void;
+  /** Focusing the input opens the list. */
+  inputRef?: Ref<HTMLInputElement>;
 };
 
 /** Rank: label starts with the query first, then word-start matches, then anywhere. */
@@ -24,7 +27,7 @@ function rank(label: string, q: string) {
 }
 
 /** Type-to-search select (e.g. type "Y" → Vivo Y-series models first). Keyboard: ↑ ↓ Enter Esc. */
-export function Combobox({ value, onChange, options, placeholder, disabled, invalid, emptyText = 'No matches', onSearchChange }: Props) {
+export function Combobox({ value, onChange, options, placeholder, disabled, invalid, emptyText = 'No matches', onSearchChange, inputRef }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -58,6 +61,7 @@ export function Combobox({ value, onChange, options, placeholder, disabled, inva
   return (
     <div ref={wrapRef} className="relative">
       <input
+        ref={inputRef}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
@@ -113,10 +117,13 @@ export function Combobox({ value, onChange, options, placeholder, disabled, inva
                 pick(o);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`flex cursor-pointer justify-between gap-2 px-3 py-2 ${i === active ? 'bg-brand-50 text-brand-700' : ''} ${o.value === value ? 'font-medium' : ''}`}
+              className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2 ${i === active ? 'bg-brand-50 text-brand-700' : ''} ${o.value === value ? 'font-medium' : ''}`}
             >
-              <span>{o.label}</span>
-              {o.hint && <span className="text-xs text-slate-500">{o.hint}</span>}
+              <span className="flex min-w-0 items-center gap-2">
+                <span>{o.label}</span>
+                {o.badge}
+              </span>
+              {o.hint && <span className="shrink-0 text-xs text-slate-500">{o.hint}</span>}
             </li>
           ))}
         </ul>

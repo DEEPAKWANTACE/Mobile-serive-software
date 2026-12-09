@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import type { Paginated, PartLookupDto } from '@msm/shared';
@@ -143,8 +143,10 @@ export function QuotedPartsEditor({
  * Compact picker for the job sheet form, styled like the Brand / Model fields: type a code or name, or open the
  * list of the chosen model's parts; each pick is added below with quantity controls. Optional.
  */
-export function QuotedPartsPicker({ modelId, branchId, value, onChange }: {
+export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef }: {
   modelId: string | null;
+  /** Focus it to open the parts list (e.g. right after a model is picked). */
+  inputRef?: Ref<HTMLInputElement>;
   /** Branch whose stock is shown ('' = the user's own branch). */
   branchId: string;
   value: QuotedPick[];
@@ -164,7 +166,6 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange }: {
     enabled: !!modelId || term.length > 0,
   });
   const rows = parts.data?.items ?? [];
-  const stockText = (s: number | null) => (s === null ? '' : s > 0 ? ` · ${s} in stock` : ' · out of stock');
 
   const add = (id: string) => {
     const p = rows.find((r) => r.id === id);
@@ -184,12 +185,14 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange }: {
         value=""
         onChange={add}
         onSearchChange={setSearch}
+        inputRef={inputRef}
         placeholder={modelId ? 'Pick a part of this model, or type code / name' : 'Type a part code or name'}
         emptyText={parts.isLoading ? 'Loading parts…' : !modelId && !term ? 'Type a part code or name' : 'No part found'}
         options={rows.map((p) => ({
           value: p.id,
           label: `${p.code} · ${partLabel(p)}`,
-          hint: `${formatCurrency(p.sellingPrice)}${stockText(p.stock)}`,
+          badge: <StockBadge qty={p.stock} reorderLevel={p.reorderLevel} />,
+          hint: formatCurrency(p.sellingPrice),
         }))}
       />
       {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
