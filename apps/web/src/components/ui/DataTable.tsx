@@ -19,6 +19,8 @@ type Props<T> = {
   /** Row selection (checkbox column) — pass both to enable. */
   selected?: Set<string>;
   onSelectedChange?: (next: Set<string>) => void;
+  /** Rows that may be ticked (others get no checkbox), e.g. only rows the user can change. */
+  canSelect?: (row: T) => boolean;
   rowClassName?: (row: T) => string;
   containerClassName?: string;
   tableClassName?: string;
@@ -42,6 +44,7 @@ export function DataTable<T>({
   emptyMessage = 'No records found',
   selected,
   onSelectedChange,
+  canSelect,
   rowClassName,
   containerClassName = '',
   tableClassName = '',
@@ -52,7 +55,7 @@ export function DataTable<T>({
   stickyHeader = false,
   stickyColumns = 0,
 }: Props<T>) {
-  const keys = rows?.map(rowKey) ?? [];
+  const keys = (canSelect ? rows?.filter(canSelect) : rows)?.map(rowKey) ?? [];
   const allChecked = keys.length > 0 && keys.every((k) => selected?.has(k));
   const toggle = (k: string) => {
     const next = new Set(selected);
@@ -76,7 +79,7 @@ export function DataTable<T>({
             header: SELECT_HEADER,
             className: 'w-8',
             style: { width: '2.5rem' },
-            cell: (row) => <input type="checkbox" aria-label="Select row" className={checkbox} checked={selected.has(rowKey(row))} onChange={() => toggle(rowKey(row))} />,
+            cell: (row) => (canSelect && !canSelect(row) ? null : <input type="checkbox" aria-label="Select row" className={checkbox} checked={selected.has(rowKey(row))} onChange={() => toggle(rowKey(row))} />),
           },
           ...baseColumns,
         ]

@@ -1,0 +1,45 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="flows.css"></head><body>
+<h1>Money: payments, expenses, Day Book and day closing</h1>
+<div class="sub">Every rupee that comes in or goes out of a branch is recorded with its <b>mode (Cash / UPI / Card)</b>. The <b>Day Book</b> adds it all up per day, and the manager <b>closes the day</b> by counting the cash.</div>
+<div class="legend">Who: <span class="who w-cco">CCO</span><span class="who w-acc">Accounts</span><span class="who w-mgr">Branch Manager</span><span class="who w-sys">App does it</span></div>
+
+<div class="flow" style="margin-top:22px">
+ <div class="zone zg" style="flex:1;margin-top:0"><span class="zt">① Money in (and back out)</span>
+  <div class="mini" style="border-left-color:#16a34a"><h3>💵 Advance</h3><p><span class="who w-cco">CCO</span> takes it when the job sheet is made.</p></div>
+  <div class="mini" style="border-left-color:#16a34a;margin-top:10px"><h3>🧾 Final payment</h3><p>At delivery. The mode must be picked; an <b>invoice</b> is made.</p></div>
+  <div class="mini" style="border-left-color:#dc2626;margin-top:10px"><h3>↩️ Refund</h3><p>When a job is cancelled, the advance goes back (mode recorded).</p></div>
+ </div>
+ <div class="ar" style="flex-basis:40px">→</div>
+ <div class="zone zr" style="flex:1;margin-top:0"><span class="zt">② Money out: expenses</span>
+  <div class="mini" style="border-left-color:#dc2626"><h3>📝 Book an expense</h3><p><span class="who w-cco">CCO</span> <span class="who w-acc">Accounts</span> <span class="who w-mgr">Manager</span>: category, description, amount, mode, date.</p></div>
+  <div class="mini" style="border-left-color:#b45309;margin-top:10px"><h3>✅ Sign off</h3><p><span class="who w-mgr">Manager</span> can approve it (kept on record; it counts either way).</p></div>
+  <div class="mini" style="border-left-color:#475569;margin-top:10px"><h3>🚫 Void</h3><p>A wrong entry is voided with a reason, never deleted.</p></div>
+ </div>
+ <div class="ar" style="flex-basis:40px">→</div>
+ <div class="zone zb" style="flex:1.5;margin-top:0"><span class="zt">③ Day Book (any day or date range)</span>
+  <div class="grid g2" style="gap:10px">
+   <div class="mini" style="border-left-color:#2563eb"><h3>Opening cash</h3><p>Cash in the drawer before the day starts.</p></div>
+   <div class="mini" style="border-left-color:#16a34a"><h3>Received</h3><p>Payments by Cash / UPI / Card.</p></div>
+   <div class="mini" style="border-left-color:#dc2626"><h3>Refunds and expenses</h3><p>By mode, and expenses by category.</p></div>
+   <div class="mini" style="border-left-color:#2563eb"><h3>Closing cash</h3><p>Opening + cash in − cash out = what should be in the drawer.</p></div>
+   <div class="mini" style="border-left-color:#7c3aed"><h3>Online balance</h3><p>UPI + Card in, minus UPI + Card out.</p></div>
+   <div class="mini" style="border-left-color:#d97706"><h3>Still to collect</h3><p>Money due on repaired phones waiting for pickup.</p></div>
+  </div>
+  <div class="note" style="margin-top:10px">Also: jobs delivered and invoiced total, and every payment with its job and who took it. <b>CCO</b> sees only today and yesterday; managers, Accounts and Super Admin see any range.</div>
+ </div>
+</div>
+
+<div class="zone zo"><span class="zt">④ Closing the day</span>
+ <div class="flow">
+  <div class="step b"><span class="who w-sys">App</span><h3>Expected cash</h3><p>The Day Book's closing cash for that day and branch.</p></div>
+  <div class="ar">→</div>
+  <div class="step a"><span class="who w-mgr">Manager</span><h3>Count the drawer</h3><p>Enters the cash actually counted and a note if it differs.</p></div>
+  <div class="ar">→</div>
+  <div class="step g"><span class="who w-sys">App</span><h3>Day closed</h3><p>Saved once per branch per day; it cannot be closed twice or for a future date.</p></div>
+  <div class="ar">→</div>
+  <div class="step r"><span class="who w-sys">App</span><h3>Reminder if missed</h3><p>Managers are alerted when yesterday had money activity and was not closed, or today is still open after <b>7 pm</b>.</p></div>
+ </div>
+</div>
+
+<div class="foot"><b>Example:</b> MG Road opens with ₹2,000 cash. It takes a ₹500 cash advance and a ₹3,500 UPI final payment, and books a ₹200 cash tea expense → closing cash ₹2,300, online balance ₹3,500. The manager counts ₹2,300 in the drawer and closes the day. <b>Reports</b> (profit and loss, collections) use the same numbers.</div>
+</body></html>

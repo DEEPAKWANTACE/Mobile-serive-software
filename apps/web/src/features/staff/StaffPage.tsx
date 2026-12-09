@@ -21,6 +21,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -49,6 +50,8 @@ export function StaffPage() {
   const { items: branches } = useOptions<BranchDto>('branches', {}, { enabled: isSuperAdmin });
 
   const [editing, setEditing] = useState<UserDto | 'new' | null>(null);
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resetting, setResetting] = useState<UserDto | null>(null);
 
   if (!me) return null;
@@ -130,7 +133,8 @@ export function StaffPage() {
         />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(u) => u.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="staff member" actions={activeActions('users')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(u) => u.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add user' : 'Edit user'} size="lg">

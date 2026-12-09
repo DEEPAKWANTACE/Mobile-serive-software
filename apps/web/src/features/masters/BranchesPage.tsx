@@ -14,6 +14,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -34,6 +35,7 @@ export function BranchesPage() {
   const { items: states } = useOptions<StateDto>('states');
   const { items: cities } = useOptions<CityDto>('cities', { stateId: list.filters.stateId }, { enabled: !!list.filters.stateId });
   const [editing, setEditing] = useState<BranchDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const columns: Column<BranchDto>[] = [
     { header: 'Code', cell: (b) => <span className="font-mono text-xs font-semibold">{b.code}</span> },
@@ -93,7 +95,8 @@ export function BranchesPage() {
         <FilterSelect value={list.filters.type} onChange={(v) => list.setFilter('type', v)} placeholder="All types" options={typeOptions} />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(b) => b.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="branch" actions={activeActions('branches')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(b) => b.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add branch' : 'Edit branch'} size="lg">

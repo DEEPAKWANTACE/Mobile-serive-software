@@ -16,6 +16,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -42,6 +43,7 @@ export function ModelsPage() {
   const { data, isLoading } = useList<ModelDto>('models', { ...list.params, ...scope });
   const { items: brands } = useOptions<BrandDto>('brands', scope);
   const [editing, setEditing] = useState<ModelDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showImport, setShowImport] = useState(false);
 
   const columns: Column<ModelDto>[] = [
@@ -85,7 +87,8 @@ export function ModelsPage() {
         />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(m) => m.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="model" actions={activeActions('models')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(m) => m.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} canSelect={(r) => !readOnlyRow(r)} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add model' : 'Edit model'} size="sm">

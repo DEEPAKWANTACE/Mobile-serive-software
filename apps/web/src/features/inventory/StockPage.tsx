@@ -12,6 +12,7 @@ import {
   type StockAdjustmentRequestDto,
   type StockRowDto,
 } from '@msm/shared';
+import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useAuth } from '@/features/auth/auth-context';
@@ -29,7 +30,7 @@ import { PartCodeInput } from './PartCodeInput';
 import { useStoreBranch } from './useStoreBranch';
 import { SupplyDialog } from '@/features/purchase/SupplyDialog';
 
-type Dialog = { kind: 'receive' | 'adjust' | 'transfer' | 'recall' | 'supply'; part?: StockRowDto['part'] } | null;
+type Dialog = { kind: 'receive' | 'adjust' | 'transfer' | 'recall' | 'supply' | 'order'; part?: StockRowDto['part'] } | null;
 
 export function StockPage() {
   const { user } = useAuth();
@@ -40,6 +41,19 @@ export function StockPage() {
   const [lowOnly, setLowOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // Ticked rows, kept with their data so an order can list parts ticked on other pages too.
+  const [picked, setPicked] = useState<Map<string, StockRowDto>>(new Map());
+  const selected = new Set(picked.keys());
+  const setSelected = (ids: Set<string>) =>
+    setPicked((cur) => {
+      const next = new Map<string, StockRowDto>();
+      for (const id of ids) {
+        const row = cur.get(id) ?? data?.items.find((r) => r.part.id === id);
+        if (row) next.set(id, row);
+      }
+      return next;
+    });
+  const canOrder = !viewingOther && !isCentral;
 
   const params = { branchId, search, lowOnly: lowOnly || undefined, page, pageSize: 50 };
   const { data, isLoading } = useQuery({
@@ -114,13 +128,40 @@ export function StockPage() {
         <p className="text-sm text-slate-500">Select a branch.</p>
       ) : (
         <>
-          <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.part.id} isLoading={isLoading} emptyMessage="No parts in the master yet" />
+          {canOrder && (
+            <BulkBar
+              selected={selected}
+              onSelectedChange={setSelected}
+              noun="part"
+              actions={[{ label: 'Order selected from Central Store', onClick: () => setDialog({ kind: 'order' }) }]}
+            />
+          )}
+          <DataTable
+            columns={columns}
+            rows={data?.items}
+            rowKey={(r) => r.part.id}
+            isLoading={isLoading}
+            emptyMessage="No parts in the master yet"
+            {...(canOrder && { selected, onSelectedChange: setSelected })}
+          />
           {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} />}
           <AdjustmentRequestsPanel branchId={branchId} canApprove={canApproveAdjustments} />
         </>
       )}
       <Modal open={dialog?.kind === 'receive' || dialog?.kind === 'adjust'} onClose={() => setDialog(null)} title={dialog?.kind === 'adjust' ? (isBranchStorekeeper ? 'Request stock adjustment' : 'Adjust stock') : 'Stock in'} size="sm">
         {(dialog?.kind === 'receive' || dialog?.kind === 'adjust') && <StockForm kind={dialog.kind} part={dialog.part} branchId={branchId} requestOnly={isBranchStorekeeper} onDone={() => setDialog(null)} />}
+      </Modal>
+      <Modal open={dialog?.kind === 'order'} onClose={() => setDialog(null)} title="Order from the Central Store" size="lg">
+        {dialog?.kind === 'order' && (
+          <OrderSelectedForm
+            rows={[...picked.values()]}
+            branchId={branchId}
+            onDone={(sent) => {
+              setDialog(null);
+              if (sent) setPicked(new Map());
+            }}
+          />
+        )}
       </Modal>
       <Modal open={dialog?.kind === 'recall'} onClose={() => setDialog(null)} title={`Recall from ${branchName}`} size="sm">
         {dialog?.kind === 'recall' && dialog.part && <TransferForm part={dialog.part} branchId={branchId} recallTo={ownBranchId} onDone={() => setDialog(null)} />}
@@ -131,6 +172,66 @@ export function StockPage() {
       <Modal open={dialog?.kind === 'transfer'} onClose={() => setDialog(null)} title="Send parts to another branch" size="sm">
         {dialog?.kind === 'transfer' && dialog.part && <TransferForm part={dialog.part} branchId={branchId} onDone={() => setDialog(null)} />}
       </Modal>
+    </div>
+  );
+}
+
+/** Purchase order for the ticked parts: quantity starts at what brings each part above its low-stock level. */
+function OrderSelectedForm({ rows, branchId, onDone }: { rows: StockRowDto[]; branchId: string; onDone: (sent: boolean) => void }) {
+  const [qty, setQty] = useState<Record<string, string>>(() =>
+    Object.fromEntries(rows.map((r) => [r.part.id, String(Math.max(1, r.part.reorderLevel + 1 - r.quantity))])),
+  );
+  const [note, setNote] = useState('');
+  const save = useMutation({
+    mutationFn: (send: boolean) =>
+      api.post('/purchase-orders', {
+        branchId: branchId || undefined,
+        note: note.trim() || undefined,
+        send,
+        lines: rows.map((r) => ({ partId: r.part.id, quantity: Number(qty[r.part.id]) })),
+      }),
+    onSuccess: (_d, send) => {
+      toast.success(send ? 'Purchase order sent to the Central Store' : 'Purchase order saved as a draft');
+      onDone(true);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const bad = rows.some((r) => !(Number(qty[r.part.id]) >= 1));
+  return (
+    <div className="space-y-3">
+      <div className="max-h-80 overflow-auto rounded-md border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-slate-50 text-left text-xs text-slate-500">
+            <tr><th className="px-3 py-1.5">Code</th><th className="px-3 py-1.5">Part</th><th className="px-3 py-1.5 text-right">In stock</th><th className="px-3 py-1.5 text-right">Order qty</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={r.part.id}>
+                <td className="px-3 py-1.5 font-mono text-xs font-semibold">{r.part.code}</td>
+                <td className="px-3 py-1.5">{r.part.name}</td>
+                <td className="px-3 py-1.5 text-right">{r.quantity}</td>
+                <td className="px-3 py-1.5 text-right">
+                  <input
+                    value={qty[r.part.id] ?? ''}
+                    onChange={(e) => setQty((q) => ({ ...q, [r.part.id]: e.target.value }))}
+                    inputMode="numeric"
+                    aria-label={`Quantity of ${r.part.code}`}
+                    className={`${inputClass} w-20! text-right`}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Field label="Note (optional)">
+        <input value={note} onChange={(e) => setNote(e.target.value)} className={inputClass} maxLength={300} />
+      </Field>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" onClick={() => onDone(false)} disabled={save.isPending}>Cancel</Button>
+        <Button variant="secondary" onClick={() => save.mutate(false)} disabled={bad} loading={save.isPending && save.variables === false}>Save as draft</Button>
+        <Button onClick={() => save.mutate(true)} disabled={bad} loading={save.isPending && save.variables === true}>Send to Central Store</Button>
+      </div>
     </div>
   );
 }

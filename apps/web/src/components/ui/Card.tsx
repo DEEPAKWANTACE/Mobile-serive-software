@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 
 type Props = {
-  title?: string;
+  title?: ReactNode;
   subtitle?: string;
   icon?: ComponentType<{ className?: string }>;
   actions?: ReactNode;

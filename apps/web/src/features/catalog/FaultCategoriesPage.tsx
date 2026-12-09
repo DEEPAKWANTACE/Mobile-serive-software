@@ -12,6 +12,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -35,6 +36,7 @@ export function FaultCategoriesPage() {
   const readOnlyRow = (r: { isGlobal: boolean }) => user?.role !== ROLES.SUPER_ADMIN && r.isGlobal;
   const { data, isLoading } = useList<FaultCategoryDto>('fault-categories', { ...list.params, ...scope });
   const [editing, setEditing] = useState<FaultCategoryDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const columns: Column<FaultCategoryDto>[] = [
     { header: 'Category', cell: (c) => <span className="font-medium">{c.name}</span> },
@@ -74,7 +76,8 @@ export function FaultCategoriesPage() {
         <SearchInput onSearch={list.setSearch} placeholder="Search category" />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(c) => c.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="category" actions={activeActions('fault-categories')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(c) => c.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} canSelect={(r) => !readOnlyRow(r)} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add category' : 'Edit category'} size="sm">

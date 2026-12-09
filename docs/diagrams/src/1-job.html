@@ -1,0 +1,51 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="flows.css"></head><body>
+<h1>Job flow: from the counter to delivery</h1>
+<div class="sub">The normal path of a repair job, step by step. Each box says <b>who does it</b> and the <b>status</b> the job shows in the app.</div>
+<div class="legend">Who: <span class="who w-cco">CCO (counter)</span><span class="who w-eng">Engineer</span><span class="who w-mgr">Branch Manager</span><span class="who w-store">Storekeeper</span><span class="who w-cust">Customer</span><span class="who w-sys">App does it</span></div>
+
+<div class="zone zg"><span class="zt">The normal path</span>
+ <div class="flow">
+  <div class="step g"><span class="n">1</span><span class="who w-cco">CCO</span><h3>Job sheet made</h3><p>Customer (by mobile no.), phone (brand, model, IMEI), problems, spare parts quoted, advance taken, engineer assigned. Job sheet printed.</p><span class="st">RECEIVED</span><span class="st">ASSIGNED</span></div>
+  <div class="ar">→</div>
+  <div class="step p"><span class="n">2</span><span class="who w-eng">Engineer</span><h3>Diagnosis</h3><p>Checks the phone and writes the estimate (repair lines and parts). If it is within what the customer already agreed, the job goes straight to repair.</p></div>
+  <div class="ar">→</div>
+  <div class="step a"><span class="n">3</span><span class="who w-cco">CCO</span><span class="who w-cust">Customer</span><h3>Approval call</h3><p>Only when the estimate is higher: the CCO calls the customer, who approves (amount can be negotiated) or rejects.</p><span class="st amber">AWAITING_APPROVAL</span></div>
+  <div class="ar">→</div>
+  <div class="step p"><span class="n">4</span><span class="who w-eng">Engineer</span><h3>Repair</h3><p>Uses parts (stock goes down, part goes on the bill). Can ask the store for a part by its code.</p><span class="st">IN_REPAIR</span></div>
+ </div>
+ <div class="flow">
+  <div class="step p"><span class="n">5</span><span class="who w-eng">Engineer</span><h3>Done and testing</h3><p>Marks the repair done and tests the phone. A failed test sends it back to repair with a note.</p><span class="st">REPAIRED</span><span class="st">TESTING</span></div>
+  <div class="ar">→</div>
+  <div class="step g"><span class="n">6</span><span class="who w-eng">Engineer</span><h3>Back to the counter</h3><p>"Returned OK": the phone is handed back to the CCO, ready for the customer.</p><span class="st green">READY_FOR_DELIVERY</span></div>
+  <div class="ar">→</div>
+  <div class="step g"><span class="n">7</span><span class="who w-cco">CCO</span><h3>Pickup call</h3><p>The CCO calls the customer to collect the phone. Every call and its outcome is logged.</p></div>
+  <div class="ar">→</div>
+  <div class="step g"><span class="n">8</span><span class="who w-cco">CCO</span><h3>Delivery and bill</h3><p>Balance collected. Payment mode (Cash / UPI / Card) must be picked. Invoice made, job closed.</p><span class="st green">DELIVERED</span></div>
+ </div>
+</div>
+
+<div class="zone zo"><span class="zt">When things go differently</span>
+ <div class="grid g3">
+  <div class="mini" style="border-left-color:#d97706"><h3>🔩 Spare not available</h3>
+   <div class="chain"><span class="c">In repair</span><span class="x">→</span><span class="c hl">SPARE_PENDING</span><span class="x">→</span><span class="c">part arrives</span><span class="x">→</span><span class="c ok">In repair</span></div>
+   <p><span class="who w-eng">Engineer</span><span class="who w-cco">CCO</span> marks it. The app <b>sends a purchase order to the Central Store by itself</b>. When stock arrives the job is highlighted for the engineer, who marks "spare received".</p></div>
+  <div class="mini" style="border-left-color:#dc2626"><h3>✋ Customer rejects the estimate</h3>
+   <div class="chain"><span class="c">Awaiting approval</span><span class="x">→</span><span class="c bad">CUSTOMER_REJECTED</span><span class="x">→</span><span class="c">phone returned</span></div>
+   <p>The phone goes back to the customer without repair.</p></div>
+  <div class="mini" style="border-left-color:#dc2626"><h3>↩️ Return without repair (RWR)</h3>
+   <div class="chain"><span class="c">request</span><span class="x">→</span><span class="c hl">RWR_PENDING</span><span class="x">→</span><span class="c">manager OK</span><span class="x">→</span><span class="c bad">RWR</span><span class="x">→</span><span class="c">CCO delivers</span></div>
+   <p><span class="who w-eng">Engineer</span><span class="who w-cco">CCO</span> ask, with a reason (spare not available, not repairable, customer rejected) and photos. <span class="who w-mgr">Manager</span> finalises it.</p></div>
+  <div class="mini" style="border-left-color:#dc2626"><h3>🗑️ Cancel a job</h3>
+   <div class="chain"><span class="c">request</span><span class="x">→</span><span class="c hl">CANCEL_PENDING</span><span class="x">→</span><span class="c">manager approves</span><span class="x">→</span><span class="c bad">CANCELLED</span></div>
+   <p><span class="who w-cco">CCO</span> asks with a reason. <span class="who w-mgr">Manager</span> approves or rejects. An advance is refunded (mode recorded). A lent loaner phone must come back first.</p></div>
+  <div class="mini" style="border-left-color:#7c3aed"><h3>🏢 Send to L4 (main office)</h3>
+   <div class="chain"><span class="c">request</span><span class="x">→</span><span class="c">manager approves</span><span class="x">→</span><span class="c hl">TO_L4</span><span class="x">→</span><span class="c">L4 receives</span><span class="x">→</span><span class="c hl">TO_BRANCH</span><span class="x">→</span><span class="c ok">branch receives</span></div>
+   <p>For harder repairs. <span class="who w-eng">Engineer</span> asks, <span class="who w-mgr">Manager</span> approves. The phone's trip both ways is tracked.</p></div>
+  <div class="mini" style="border-left-color:#7c3aed"><h3>🔁 Hand over to another engineer</h3>
+   <div class="chain"><span class="c">Engineer A asks</span><span class="x">→</span><span class="c">Engineer B accepts / rejects</span></div>
+   <p>With a reason. The app records how long engineer A held the job.</p></div>
+ </div>
+</div>
+
+<div class="foot"><b>Also on every job:</b> reminders and deadline timers, manager remarks on the diagnosis, a status history of who changed what and when, photos, and a loaner phone that must be returned before delivery or cancelling.</div>
+</body></html>

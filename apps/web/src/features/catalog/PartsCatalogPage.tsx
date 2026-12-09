@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -53,6 +54,7 @@ export function PartsCatalogPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const scope = { branchId: branchId || undefined };
 
   const brands = useList<BrandDto>('brands', { isActive: true, pageSize: 200, search: brandSearch.trim() || undefined, ...scope });
@@ -196,11 +198,28 @@ export function PartsCatalogPage() {
               className={`${inputClass} pl-8!`}
             />
           </div>
+          {canEdit && (
+            <BulkBar
+              selected={selected}
+              onSelectedChange={setSelected}
+              noun="part"
+              actions={[
+                ...activeActions('parts'),
+                {
+                  label: 'Delete',
+                  danger: true,
+                  confirm: 'Parts are removed for good. Parts with stock, stock history or use on jobs or bills are skipped: deactivate those instead.',
+                  run: (id) => api.delete(`/parts/${id}`),
+                },
+              ]}
+            />
+          )}
           <DataTable
             columns={columns}
             rows={parts.data?.items}
             rowKey={(p) => p.id}
             isLoading={parts.isLoading}
+            {...(canEdit && { selected, onSelectedChange: setSelected, canSelect: canEditRow })}
             emptyMessage={term ? 'No part matches your search' : showInactive ? 'No inactive parts' : modelId ? 'No parts for this model yet' : 'No parts yet'}
           />
           {parts.data && parts.data.total > parts.data.pageSize && (

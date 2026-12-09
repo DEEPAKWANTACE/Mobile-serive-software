@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { cityCreateSchema, type CityCreateData, type CityCreateInput, type CityDto, type StateDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -23,6 +24,7 @@ export function CitiesPage() {
   const { data, isLoading } = useList<CityDto>('cities', list.params);
   const { items: states } = useOptions<StateDto>('states');
   const [editing, setEditing] = useState<CityDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const columns: Column<CityDto>[] = [
     { header: 'City', cell: (c) => <span className="font-medium">{c.name}</span> },
@@ -56,7 +58,8 @@ export function CitiesPage() {
         />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(c) => c.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="city" actions={activeActions('cities')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(c) => c.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add city' : 'Edit city'} size="sm">

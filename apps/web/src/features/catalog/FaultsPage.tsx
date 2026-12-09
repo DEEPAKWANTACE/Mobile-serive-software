@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { faultCreateSchema, ROLES, type FaultCategoryDto, type FaultCreateData, type FaultCreateInput, type FaultDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -36,6 +37,7 @@ export function FaultsPage() {
   const { data, isLoading } = useList<FaultDto>('faults', { ...list.params, ...scope });
   const { items: categories } = useOptions<FaultCategoryDto>('fault-categories', categoryScope);
   const [editing, setEditing] = useState<FaultDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const columns: Column<FaultDto>[] = [
     { header: 'Category', cell: (f) => f.category?.name ?? <span className="text-amber-700">Uncategorised</span> },
@@ -84,7 +86,8 @@ export function FaultsPage() {
         />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(f) => f.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="problem" actions={activeActions('faults')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(f) => f.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} canSelect={(r) => !readOnlyRow(r)} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add fault' : 'Edit fault'}>

@@ -8,6 +8,7 @@ import { api } from '@/lib/api-client';
 import { brandCreateSchema, ROLES, type BrandCreateData, type BrandCreateInput, type BrandDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -31,6 +32,7 @@ export function BrandsPage() {
   const readOnlyRow = (r: { isGlobal: boolean }) => user?.role !== ROLES.SUPER_ADMIN && r.isGlobal;
   const { data, isLoading } = useList<BrandDto>('brands', { ...list.params, ...scope });
   const [editing, setEditing] = useState<BrandDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const isSuper = user?.role === ROLES.SUPER_ADMIN;
   const queryClient = useQueryClient();
   // Super Admin: branch-only brands (e.g. an import done in one branch) become defaults for every branch.
@@ -106,7 +108,8 @@ export function BrandsPage() {
         <SearchInput onSearch={list.setSearch} placeholder="Search brand" />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(b) => b.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="brand" actions={activeActions('brands')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(b) => b.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} canSelect={(r) => !readOnlyRow(r)} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add brand' : 'Edit brand'} size="sm">

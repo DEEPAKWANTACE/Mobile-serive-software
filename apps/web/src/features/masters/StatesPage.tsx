@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { stateCreateSchema, type StateCreateData, type StateCreateInput, type StateDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FilterBar, SearchInput, StatusFilter } from '@/components/ui/Filters';
@@ -21,6 +22,7 @@ export function StatesPage() {
   const list = useListState({});
   const { data, isLoading } = useList<StateDto>('states', list.params);
   const [editing, setEditing] = useState<StateDto | 'new' | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const columns: Column<StateDto>[] = [
     { header: 'State', cell: (s) => <span className="font-medium">{s.name}</span> },
@@ -48,7 +50,8 @@ export function StatesPage() {
         <SearchInput onSearch={list.setSearch} placeholder="Search name or code" />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(s) => s.id} isLoading={isLoading} />
+      <BulkBar selected={selected} onSelectedChange={setSelected} noun="state" actions={activeActions('states')} />
+      <DataTable columns={columns} rows={data?.items} rowKey={(s) => s.id} isLoading={isLoading} selected={selected} onSelectedChange={setSelected} />
       {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add state' : 'Edit state'} size="sm">
