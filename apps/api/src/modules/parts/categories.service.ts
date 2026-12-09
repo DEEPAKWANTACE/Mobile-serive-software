@@ -1,4 +1,5 @@
 import { ROLES, type CategoryQuery, type PartCategoryDto } from '@msm/shared';
+import type { Prisma } from '../../generated/prisma/client.ts';
 import { assertBranchAccess } from '../../lib/access.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
@@ -18,19 +19,17 @@ function writeBranch(actor: Actor, requested?: string | null) {
 
 export async function list(query: CategoryQuery, actor: Actor): Promise<PartCategoryDto[]> {
   const branchId = actor.branchId ?? query.branchId;
-  const scope = query.scope === 'global' ? { branchId: null } : query.scope === 'branch' && branchId ? { branchId } : branchId ? { OR: [{ branchId: null }, { branchId }] } : { branchId: null };
+  // A branch keeps its own copy of the categories (copied from the shared list when the branch was made), so it
+  // sees only its own entries; shared parts still count towards the names they use.
+  const branchMode = !!branchId && query.scope !== 'global';
+  const masterScope = branchMode ? { branchId } : { branchId: null };
+  const partScope = branchMode ? { OR: [{ branchId: null }, { branchId }] } : { branchId: null };
   const [used, master] = await Promise.all([
-    prisma.part.groupBy({ by: ['category', 'subcategory'], where: scope, _count: { _all: true } }),
-    prisma.partCategory.findMany({ where: scope, select: { id: true, name: true, parentId: true } }),
+    prisma.part.groupBy({ by: ['branchId', 'category', 'subcategory'], where: partScope, _count: { _all: true } }),
+    prisma.partCategory.findMany({ where: masterScope, select: { id: true, name: true, parentId: true } }),
   ]);
   const tree = new Map<string, { count: number; subs: Map<string, number> }>();
   const cat = (name: string) => tree.get(name) ?? tree.set(name, { count: 0, subs: new Map() }).get(name)!;
-  for (const u of used) {
-    if (!u.category) continue;
-    const c = cat(u.category);
-    c.count += u._count._all;
-    if (u.subcategory) c.subs.set(u.subcategory, (c.subs.get(u.subcategory) ?? 0) + u._count._all);
-  }
   const byId = new Map(master.map((m) => [m.id, m]));
   for (const m of master) {
     if (!m.parentId) cat(m.name);
@@ -44,9 +43,40 @@ export async function list(query: CategoryQuery, actor: Actor): Promise<PartCate
       }
     }
   }
+  for (const u of used) {
+    if (!u.category) continue;
+    // In a branch, names used only by shared parts are not added back once the branch removed them.
+    const own = !branchMode || u.branchId !== null;
+    if (!own && !tree.has(u.category)) continue;
+    const c = cat(u.category);
+    c.count += u._count._all;
+    if (u.subcategory && (own || c.subs.has(u.subcategory))) c.subs.set(u.subcategory, (c.subs.get(u.subcategory) ?? 0) + u._count._all);
+  }
   return [...tree]
     .map(([name, v]) => ({ name, count: v.count, subcategories: [...v.subs].map(([n, count]) => ({ name: n, count })).sort((a, b) => a.name.localeCompare(b.name)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Give a new branch its own copy of the shared categories (master list plus names used by shared parts). */
+export async function copySharedToBranch(tx: Prisma.TransactionClient, branchId: string) {
+  const [master, used] = await Promise.all([
+    tx.partCategory.findMany({ where: { branchId: null }, select: { id: true, name: true, parentId: true } }),
+    tx.part.findMany({ where: { branchId: null, category: { not: null } }, distinct: ['category', 'subcategory'], select: { category: true, subcategory: true } }),
+  ]);
+  const tree = new Map<string, Set<string>>();
+  const add = (c: string, s?: string | null) => {
+    const key = [...tree.keys()].find((k) => k.toLowerCase() === c.toLowerCase()) ?? c;
+    const subs = tree.get(key) ?? tree.set(key, new Set()).get(key)!;
+    if (s && ![...subs].some((x) => x.toLowerCase() === s.toLowerCase())) subs.add(s);
+  };
+  const byId = new Map(master.map((m) => [m.id, m]));
+  for (const m of master) if (!m.parentId) add(m.name);
+  for (const m of master) if (m.parentId && byId.get(m.parentId)) add(byId.get(m.parentId)!.name, m.name);
+  for (const u of used) if (u.category?.trim()) add(u.category, u.subcategory?.trim() || null);
+  for (const [name, subs] of tree) {
+    const parent = await tx.partCategory.create({ data: { branchId, name }, select: { id: true } });
+    if (subs.size) await tx.partCategory.createMany({ data: [...subs].map((s) => ({ branchId, name: s, parentId: parent.id })) });
+  }
 }
 
 export async function create(data: { name: string; parent?: string; branchId?: string | null }, actor: Actor) {

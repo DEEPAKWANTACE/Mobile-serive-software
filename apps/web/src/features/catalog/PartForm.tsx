@@ -1,83 +1,15 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { partCreateSchema, ROLES, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
-import { StatusToggle } from '@/components/StatusToggle';
-import { Button } from '@/components/ui/Button';
-import { DataTable, type Column } from '@/components/ui/DataTable';
+import { partCreateSchema, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, SearchInput, StatusFilter } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
-import { Modal } from '@/components/ui/Modal';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { Pagination } from '@/components/ui/Pagination';
-import { StatusBadge } from '@/components/ui/StatusBadge';
-import { useListState } from '@/hooks/use-list-state';
 import { api } from '@/lib/api-client';
-import { toQueryString, useList, useOptions, useSave } from '@/lib/crud';
+import { toQueryString, useOptions, useSave } from '@/lib/crud';
 import { handleFormError } from '@/lib/form-errors';
-import { formatCurrency } from '@/lib/format';
-import { useAuth } from '@/features/auth/auth-context';
-import { CatalogScopePicker, scopeParams } from './CatalogScopePicker';
 
-export function PartsPage() {
-  const list = useListState({});
-  const { user } = useAuth();
-  const [scopeBranch, setScopeBranch] = useState('');
-  const isGlobalEditor = user?.role === ROLES.SUPER_ADMIN || user?.role === ROLES.CENTRAL_STOREKEEPER;
-  // Branch staff see the Super Admin defaults (read-only) together with their own branch's rows.
-  const scope = isGlobalEditor ? scopeParams(scopeBranch) : { scope: 'effective' };
-  const readOnlyRow = (r: { isGlobal: boolean }) => user?.role !== ROLES.SUPER_ADMIN && r.isGlobal;
-  const { data, isLoading } = useList<PartDto>('parts', { ...list.params, ...scope });
-  const [editing, setEditing] = useState<PartDto | 'new' | null>(null);
-
-  const columns: Column<PartDto>[] = [
-    { header: 'Code', cell: (p) => <span className="font-mono font-semibold">{p.code}</span> },
-    { header: 'Part', cell: (p) => <span className="font-medium">{p.name}</span> },
-    { header: 'Category', cell: (p) => p.category ? `${p.category}${p.subcategory ? ` › ${p.subcategory}` : ''}${p.color ? ` · ${p.color}` : ''}` : (p.color ?? '—') },
-    { header: 'For', cell: (p) => (p.model ? `${p.brand?.name ?? ''} ${p.model.name}` : (p.brand?.name ?? 'Any')) },
-    { header: 'Customer Rate', cell: (p) => formatCurrency(p.sellingPrice) },
-    { header: 'Branch Rate', cell: (p) => (p.branchSalePrice !== null ? formatCurrency(p.branchSalePrice) : '—') },
-    { header: 'Purchase Rate', cell: (p) => (p.costPrice !== null ? formatCurrency(p.costPrice) : '—') },
-    { header: 'Reorder at', cell: (p) => p.reorderLevel },
-    { header: 'Status', cell: (p) => <StatusBadge active={p.isActive} /> },
-    {
-      header: 'Actions',
-      className: 'text-right',
-      cell: (p) => readOnlyRow(p) ? <span className="text-xs text-slate-400">Default · all branches</span> : (
-        <div className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => setEditing(p)}>
-            Edit
-          </Button>
-          <StatusToggle resource="parts" id={p.id} name={`${p.code} ${p.name}`} isActive={p.isActive} />
-        </div>
-      ),
-    },
-  ];
-
-  return (
-    <div>
-      <PageHeader
-        title="Spare Parts"
-        description="Part codes used by engineers and the store (e.g. 105 = a display)"
-        actions={<Button onClick={() => setEditing('new')}>Add part</Button>}
-      />
-      <FilterBar>
-        <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />
-        <SearchInput onSearch={list.setSearch} placeholder="Search code or name" />
-        <StatusFilter value={list.status} onChange={list.setStatus} />
-      </FilterBar>
-      <DataTable columns={columns} rows={data?.items} rowKey={(p) => p.id} isLoading={isLoading} />
-      {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={list.setPage} />}
-      <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add part' : 'Edit part'} size="lg">
-        {editing && <PartForm part={editing === 'new' ? undefined : editing} branchId={scopeBranch || null} scope={scope} onDone={() => setEditing(null)} />}
-      </Modal>
-    </div>
-  );
-}
-
+/** Add or edit a spare part (used by the Parts Catalogue). */
 export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone }: {
   part?: PartDto;
   branchId: string | null;

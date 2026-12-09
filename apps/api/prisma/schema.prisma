@@ -107,6 +107,7 @@ model Branch {
   masterParts        Part[]
   purchaseBills      PurchaseBill[]
   adjustmentRequests StockAdjustmentRequest[]
+  hiddenParts        BranchHiddenPart[]
 
   @@index([cityId])
   @@map("branches")
@@ -950,6 +951,7 @@ model Part {
   branch             Branch?                  @relation(fields: [branchId], references: [id])
   billItems          PurchaseBillItem[]
   adjustmentRequests StockAdjustmentRequest[]
+  hiddenIn           BranchHiddenPart[]
 
   @@unique([branchId, code])
   @@index([branchId, isActive])
@@ -1505,6 +1507,19 @@ model PartCategory {
 
   @@index([branchId, parentId])
   @@map("part_categories")
+}
+
+/// A shared (Super Admin) spare part a branch has hidden from its own lists. Stock, transfers and old jobs keep working.
+model BranchHiddenPart {
+  branchId  String   @map("branch_id") @db.Uuid
+  partId    String   @map("part_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  part   Part   @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@id([branchId, partId])
+  @@map("branch_hidden_parts")
 }
 
 // ─── Main Store Purchase Bills, PO Remarks/History & Stock Adjustments ────────

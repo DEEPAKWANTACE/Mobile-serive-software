@@ -37,4 +37,13 @@ partRoutes.get('/cco-stock', validate({ query: partListQuerySchema }), async (re
   res.json(await partsService.ccoCatalogStock(res.locals.query as PartListQuery, actorOf(req)));
 });
 partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ body: partCreateSchema }), controller.create);
+const hiders = authorize(ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);
+partRoutes.post('/:id/hide', hiders, validate({ params: idParamSchema }), async (req, res) => {
+  await partsService.setHidden(String(req.params.id), true, actorOf(req));
+  res.status(204).end();
+});
+partRoutes.post('/:id/unhide', hiders, validate({ params: idParamSchema }), async (req, res) => {
+  await partsService.setHidden(String(req.params.id), false, actorOf(req));
+  res.status(204).end();
+});
 partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);

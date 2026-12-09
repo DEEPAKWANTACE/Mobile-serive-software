@@ -1,4 +1,5 @@
 import type { BranchCreateData, BranchDto, BranchListQuery, BranchUpdateData } from '@msm/shared';
+import { copySharedToBranch as copySharedCategories } from '../parts/categories.service.ts';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import type { Actor } from '../../lib/request-context.ts';
@@ -58,6 +59,7 @@ export async function create(data: BranchCreateData, actor: Actor) {
   await assertCentralStoreRules(data);
   return prisma.$transaction(async (tx) => {
     const row = await tx.branch.create({ data, select });
+    await copySharedCategories(tx, row.id);
     await recordAudit(
       {
         actorId: actor.sub,

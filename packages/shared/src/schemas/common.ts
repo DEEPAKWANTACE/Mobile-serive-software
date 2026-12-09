@@ -10,7 +10,7 @@ export const optionalText = (max: number) =>
     .nullish();
 
 /** Query-string boolean: "true" / "false" → boolean, anything else → undefined. */
-const queryBoolean = z
+export const queryBoolean = z
   .enum(['true', 'false'])
   .transform((v) => v === 'true')
   .optional();

@@ -22,7 +22,6 @@ import { BrandsPage } from '@/features/catalog/BrandsPage';
 import { FaultCategoriesPage } from '@/features/catalog/FaultCategoriesPage';
 import { FaultsPage } from '@/features/catalog/FaultsPage';
 import { ModelsPage } from '@/features/catalog/ModelsPage';
-import { PartsPage } from '@/features/catalog/PartsPage';
 import { PartRequestsPage } from '@/features/inventory/PartRequestsPage';
 import { StockLedgerPage } from '@/features/inventory/StockLedgerPage';
 import { StockPage } from '@/features/inventory/StockPage';
@@ -95,10 +94,8 @@ export const router = createBrowserRouter([
               { path: 'faults', element: <FaultsPage /> },
             ],
           },
-          {
-            element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CENTRAL_STOREKEEPER, ROLES.STOREKEEPER]} />,
-            children: [{ path: 'catalog/parts', element: <PartsPage /> }],
-          },
+          // Spare Parts was merged into the Parts Catalogue.
+          { path: 'catalog/parts', element: <Navigate to="/parts-catalogue" replace /> },
           // Brand → Model → Parts (name, code, stock, price): every role looks up; store staff keep it.
           { path: 'parts-catalogue', element: <PartsCatalogPage /> },
           { path: 'inventory/lookup', element: <Navigate to="/parts-catalogue" replace /> },

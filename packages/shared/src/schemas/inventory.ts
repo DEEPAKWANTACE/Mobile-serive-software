@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { priceAmount } from './catalog.js';
-import { listQuerySchema, optionalText } from './common.js';
+import { listQuerySchema, optionalText, queryBoolean } from './common.js';
 
 /** Roles that run a branch store (receive, adjust, issue parts). */
 export const STORE_ROLES: readonly Role[] = [ROLES.STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER];
@@ -53,6 +53,8 @@ export const partListQuerySchema = listQuerySchema.extend({
   scope: z.enum(['effective', 'branch', 'global']).default('effective'),
   brandId: z.uuid().optional(),
   deviceModelId: z.uuid().optional(),
+  /** true: only the shared parts this branch has hidden; otherwise they are left out. */
+  hidden: queryBoolean,
 });
 export type PartCreateInput = z.input<typeof partCreateSchema>;
 export type PartCreateData = z.output<typeof partCreateSchema>;

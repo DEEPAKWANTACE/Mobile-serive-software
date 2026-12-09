@@ -266,6 +266,7 @@ export async function searchParts(actor: Actor, search: string, requested?: stri
     where: {
       isActive: true,
       OR: [{ branchId: null }, { branchId }],
+      hiddenIn: { none: { branchId } },
       AND: [{ OR: [{ code: { contains: search, mode: 'insensitive' } }, { name: { contains: search, mode: 'insensitive' } }] }],
     },
     orderBy: { code: 'asc' },
