@@ -20,7 +20,7 @@ export function Button({ variant = 'primary', size = 'md', loading, disabled, cl
     <button
       type="button"
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${sizing} ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md font-medium transition-all duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 disabled:opacity-60 ${sizing} ${variants[variant]} ${className}`}
       {...rest}
     >
       {loading && <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}

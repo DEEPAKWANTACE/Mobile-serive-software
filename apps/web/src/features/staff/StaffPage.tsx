@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { KeyRound, Pencil } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -21,6 +22,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -86,13 +88,9 @@ export function StaffPage() {
       className: 'text-right',
       cell: (u) =>
         canManage(u) && (
-          <div className="flex justify-end gap-3 whitespace-nowrap">
-            <Button variant="link" onClick={() => setEditing(u)}>
-              Edit
-            </Button>
-            <Button variant="link" onClick={() => setResetting(u)}>
-              Change password
-            </Button>
+          <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            <IconAction icon={Pencil} label="Edit" onClick={() => setEditing(u)} />
+            <IconAction icon={KeyRound} label="Change password" onClick={() => setResetting(u)} />
             {u.id !== me.id && (
               <StatusToggle
                 resource="users"

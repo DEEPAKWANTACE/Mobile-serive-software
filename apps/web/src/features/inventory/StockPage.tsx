@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import { PackagePlus, SlidersHorizontal, Truck, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ADJUSTMENT_REASONS,
@@ -14,6 +15,7 @@ import {
 } from '@msm/shared';
 import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { useAuth } from '@/features/auth/auth-context';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -81,24 +83,16 @@ export function StockPage() {
       cell: (r) =>
         viewingOther ? (
           r.quantity > 0 && (
-            <Button variant="link" onClick={() => setDialog({ kind: 'recall', part: r.part })}>
-              Recall to Central
-            </Button>
+            <IconAction icon={Undo2} label="Recall to Central Store" onClick={() => setDialog({ kind: 'recall', part: r.part })} />
           )
         ) : (
-          <div className="flex justify-end gap-3">
+          <div className="flex items-center justify-end gap-1">
             {!isBranchStorekeeper && (
-              <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: r.part })}>
-                Stock in
-              </Button>
+              <IconAction icon={PackagePlus} label="Stock in" onClick={() => setDialog({ kind: 'receive', part: r.part })} />
             )}
-            <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: r.part })}>
-              {isBranchStorekeeper ? 'Request Adjust' : 'Adjust'}
-            </Button>
+            <IconAction icon={SlidersHorizontal} label={isBranchStorekeeper ? 'Request adjustment' : 'Adjust stock'} onClick={() => setDialog({ kind: 'adjust', part: r.part })} />
             {r.quantity > 0 && (
-              <Button variant="link" onClick={() => setDialog({ kind: isCentral ? 'supply' : 'transfer', part: r.part })}>
-                {isCentral ? 'Supply to branch' : 'Send to branch'}
-              </Button>
+              <IconAction icon={Truck} label={isCentral ? 'Supply to a branch' : 'Send to another branch'} onClick={() => setDialog({ kind: isCentral ? 'supply' : 'transfer', part: r.part })} />
             )}
           </div>
         ),

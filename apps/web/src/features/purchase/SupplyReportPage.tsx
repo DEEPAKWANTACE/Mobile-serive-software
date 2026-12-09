@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Download, FileText } from 'lucide-react';
+import { Download, FileDown, FileSpreadsheet, FileText } from 'lucide-react';
 import { ROLES, roundMoney, type BranchDto, type SupplyDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { inputClass } from '@/components/ui/Field';
@@ -84,9 +85,9 @@ export function SupplyReportPage() {
       header: '',
       className: 'text-right',
       cell: (c) => (
-        <span className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => exportChallan(c)}>Excel</Button>
-          <Button variant="link" onClick={() => printChallan(c)}>PDF</Button>
+        <span className="flex items-center justify-end gap-1">
+          <IconAction icon={FileSpreadsheet} tone="success" label="Download Excel" onClick={() => exportChallan(c)} />
+          <IconAction icon={FileDown} label="Challan PDF" onClick={() => printChallan(c)} />
         </span>
       ),
     },

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { Pencil } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { faultCreateSchema, ROLES, type FaultCategoryDto, type FaultCreateData, type FaultCreateInput, type FaultDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -58,10 +60,8 @@ export function FaultsPage() {
       header: 'Actions',
       className: 'text-right',
       cell: (f) => readOnlyRow(f) ? <span className="text-xs text-slate-400">Default · all branches</span> : (
-        <div className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => setEditing(f)}>
-            Edit
-          </Button>
+        <div className="flex items-center justify-end gap-1">
+          <IconAction icon={Pencil} label="Edit" onClick={() => setEditing(f)} />
           <StatusToggle resource="faults" id={f.id} name={f.name} isActive={f.isActive} />
         </div>
       ),

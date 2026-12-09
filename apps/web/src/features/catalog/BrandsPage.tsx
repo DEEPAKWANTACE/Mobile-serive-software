@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Globe, Pencil } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -8,6 +9,7 @@ import { api } from '@/lib/api-client';
 import { brandCreateSchema, ROLES, type BrandCreateData, type BrandCreateInput, type BrandDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -64,18 +66,15 @@ export function BrandsPage() {
       header: 'Actions',
       className: 'text-right',
       cell: (b) => readOnlyRow(b) ? <span className="text-xs text-slate-400">Default · all branches</span> : (
-        <div className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => setEditing(b)}>
-            Edit
-          </Button>
+        <div className="flex items-center justify-end gap-1">
+          <IconAction icon={Pencil} label="Edit" onClick={() => setEditing(b)} />
           {isSuper && !b.isGlobal && (
-            <Button
-              variant="link"
-              disabled={makeGlobal.isPending}
+            <IconAction
+              icon={Globe}
+              label="Make global (share with all branches)"
+              loading={makeGlobal.isPending}
               onClick={() => window.confirm(`Make ${b.name} and its ${b.modelCount} models available to all branches?`) && makeGlobal.mutate({ brandId: b.id })}
-            >
-              Make global
-            </Button>
+            />
           )}
           <StatusToggle resource="brands" id={b.id} name={b.name} isActive={b.isActive} />
         </div>

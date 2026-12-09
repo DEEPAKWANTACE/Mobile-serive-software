@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { FolderPlus, ListPlus, Plus } from 'lucide-react';
+import { FolderPlus, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { CategoryUsageDto, PartCategoryDto } from '@msm/shared';
 import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { inputClass } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
@@ -145,10 +146,10 @@ export function PartCategoriesPage() {
               </label>
             }
             actions={
-              <span className="flex gap-2">
+              <span className="flex items-center gap-1">
                 <Button size="sm" variant="secondary" onClick={() => startSub(c.name)}><Plus className="size-3.5" aria-hidden /> Subcategory</Button>
-                <Button size="sm" variant="secondary" onClick={() => ask(c.name)}>Rename</Button>
-                <Button size="sm" variant="secondary" onClick={() => del(c.name)}>Remove</Button>
+                <IconAction icon={Pencil} label={`Rename ${c.name}`} onClick={() => ask(c.name)} />
+                <IconAction icon={Trash2} tone="danger" label={`Remove ${c.name}`} onClick={() => del(c.name)} />
               </span>
             }
           >
@@ -162,9 +163,9 @@ export function PartCategoriesPage() {
                       <input type="checkbox" className={box} checked={selected.has(key(s.name, c.name))} onChange={() => tick(key(s.name, c.name))} aria-label={`Select ${s.name}`} />
                       <span>{s.name} <span className="text-xs text-slate-500">({s.count})</span></span>
                     </label>
-                    <span className="flex gap-2">
-                      <Button variant="link" onClick={() => ask(s.name, c.name)}>Rename</Button>
-                      <Button variant="link" className="text-red-600!" onClick={() => del(s.name, c.name)}>Remove</Button>
+                    <span className="flex items-center gap-0.5">
+                      <IconAction icon={Pencil} label={`Rename ${s.name}`} onClick={() => ask(s.name, c.name)} />
+                      <IconAction icon={Trash2} tone="danger" label={`Remove ${s.name}`} onClick={() => del(s.name, c.name)} />
                     </span>
                   </li>
                 ))}

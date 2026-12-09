@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Pencil, Plus, Search } from 'lucide-react';
+import { PackagePlus, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { linkLabel, ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -110,10 +111,10 @@ export function PartsCatalogPage() {
           header: '',
           className: 'text-right',
           cell: (p: PartLookupDto) => (
-            <div className="flex justify-end gap-3 whitespace-nowrap">
-              {isStore && !isBranchStorekeeper && <Button variant="link" onClick={() => setDialog({ kind: 'receive', part: p })}>Stock in</Button>}
-              {isStore && <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: p })}>{isBranchStorekeeper ? 'Request adjust' : 'Adjust'}</Button>}
-              {canEditRow(p) && <Button variant="link" onClick={() => setDialog({ kind: 'part', part: p })}>Edit</Button>}
+            <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+              {isStore && !isBranchStorekeeper && <IconAction icon={PackagePlus} label="Stock in" onClick={() => setDialog({ kind: 'receive', part: p })} />}
+              {isStore && <IconAction icon={SlidersHorizontal} label={isBranchStorekeeper ? 'Request adjustment' : 'Adjust stock'} onClick={() => setDialog({ kind: 'adjust', part: p })} />}
+              {canEditRow(p) && <IconAction icon={Pencil} label="Edit part" onClick={() => setDialog({ kind: 'part', part: p })} />}
               {canEditRow(p) && <StatusToggle resource="parts" id={p.id} name={`${p.code} ${p.name}`} isActive={p.isActive} />}
               {canEditRow(p) && <DeletePartButton id={p.id} name={`${p.code} ${p.name}`} />}
               {hideable(p) && <HidePartButton id={p.id} name={`${p.code} ${p.name}`} hidden={showHidden} />}
@@ -339,11 +340,11 @@ function HidePartButton({ id, name, hidden }: { id: string; name: string; hidden
     onError: (err) => toast.error(err.message),
   });
   if (hidden) {
-    return <Button variant="link" loading={toggle.isPending} onClick={() => toggle.mutate()}>Restore</Button>;
+    return <IconAction icon={RotateCcw} tone="success" label="Restore to this branch" loading={toggle.isPending} onClick={() => toggle.mutate()} />;
   }
   return (
     <>
-      <Button variant="link" className="text-red-600!" onClick={() => setOpen(true)} title="Shared part: delete it for this branch only">Delete</Button>
+      <IconAction icon={Trash2} tone="danger" label="Delete from this branch (shared part)" onClick={() => setOpen(true)} />
       <ConfirmDialog
         open={open}
         title={`Delete ${name} from this branch?`}
@@ -373,7 +374,7 @@ function DeletePartButton({ id, name }: { id: string; name: string }) {
   });
   return (
     <>
-      <Button variant="link" className="text-red-600!" onClick={() => setOpen(true)}>Delete</Button>
+      <IconAction icon={Trash2} tone="danger" label="Delete part" onClick={() => setOpen(true)} />
       <ConfirmDialog
         open={open}
         title={`Delete ${name}?`}

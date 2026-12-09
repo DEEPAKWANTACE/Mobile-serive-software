@@ -14,6 +14,7 @@ import {
 } from '@msm/shared';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -27,7 +28,7 @@ import { api, ApiError } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatCurrency, formatDate, formatDateTime, todayIso } from '@/lib/format';
 import { BranchScopePicker } from './BranchScopePicker';
-import { ArrowDownLeft, Banknote, Download, FileText, Landmark, ReceiptText, Scale, Undo2, Wallet } from 'lucide-react';
+import { ArrowDownLeft, Ban, Banknote, Check, Download, FileText, Landmark, ReceiptText, Scale, Undo2, Wallet } from 'lucide-react';
 import { downloadXlsx } from '@/lib/xlsx';
 import type { DayClosingStatusDto } from '@msm/shared';
 import { openPrintWindow, writeTable } from '@/lib/print-table';
@@ -166,7 +167,7 @@ export function DayBookPage() {
         e.approved ? (
           <span className="text-sm text-emerald-700">{e.approved.by}</span>
         ) : canApprove && !e.voided ? (
-          <Button variant="link" onClick={() => approve.mutate(e.id)}>Approve</Button>
+          <IconAction icon={Check} tone="success" label="Approve expense" loading={approve.isPending && approve.variables === e.id} onClick={() => approve.mutate(e.id)} />
         ) : (
           <span className="text-slate-400">—</span>
         ),
@@ -176,9 +177,7 @@ export function DayBookPage() {
       className: 'text-right',
       cell: (e) =>
         canVoid && !e.voided && (
-          <Button variant="link" className="text-red-600!" onClick={() => setVoiding(e)}>
-            Void
-          </Button>
+          <IconAction icon={Ban} tone="danger" label="Void expense" onClick={() => setVoiding(e)} />
         ),
     },
   ];

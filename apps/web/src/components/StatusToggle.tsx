@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useSave } from '@/lib/crud';
-import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 
 type Props = {
@@ -15,7 +14,7 @@ type Props = {
   offLabel?: string;
 };
 
-/** Activate / deactivate button with confirmation. Records are never hard-deleted. */
+/** On/off switch for Active, with a confirmation (switching off asks first). Records are never hard-deleted. */
 export function StatusToggle({ resource, id, name, isActive, warning, offLabel = 'Deactivate' }: Props) {
   const [open, setOpen] = useState(false);
   const save = useSave<{ isActive: boolean }>(resource);
@@ -34,9 +33,18 @@ export function StatusToggle({ resource, id, name, isActive, warning, offLabel =
 
   return (
     <>
-      <Button variant="link" className={isActive ? 'text-red-600!' : ''} onClick={() => setOpen(true)}>
-        {isActive ? offLabel : 'Activate'}
-      </Button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isActive}
+        aria-label={`${name}: ${isActive ? 'active' : 'inactive'}`}
+        title={isActive ? `Active · click to ${offLabel.toLowerCase()}` : 'Inactive · click to activate'}
+        onClick={() => setOpen(true)}
+        disabled={save.isPending}
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 active:scale-95 disabled:opacity-60 ${isActive ? 'bg-emerald-500' : 'bg-slate-300'}`}
+      >
+        <span className={`inline-block size-4 rounded-full bg-white shadow transition-transform duration-200 ${isActive ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+      </button>
       <ConfirmDialog
         open={open}
         title={`${isActive ? offLabel : 'Activate'} ${name}?`}

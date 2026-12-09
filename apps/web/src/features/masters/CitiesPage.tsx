@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { Pencil } from 'lucide-react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { cityCreateSchema, type CityCreateData, type CityCreateInput, type CityDto, type StateDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -35,10 +37,8 @@ export function CitiesPage() {
       header: 'Actions',
       className: 'text-right',
       cell: (c) => (
-        <div className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => setEditing(c)}>
-            Edit
-          </Button>
+        <div className="flex items-center justify-end gap-1">
+          <IconAction icon={Pencil} label="Edit" onClick={() => setEditing(c)} />
           <StatusToggle resource="cities" id={c.id} name={c.name} isActive={c.isActive} />
         </div>
       ),

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Pencil } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -16,6 +17,7 @@ import {
 } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -54,10 +56,8 @@ export function ModelsPage() {
       header: 'Actions',
       className: 'text-right',
       cell: (m) => readOnlyRow(m) ? <span className="text-xs text-slate-400">Default · all branches</span> : (
-        <div className="flex justify-end gap-3">
-          <Button variant="link" onClick={() => setEditing(m)}>
-            Edit
-          </Button>
+        <div className="flex items-center justify-end gap-1">
+          <IconAction icon={Pencil} label="Edit" onClick={() => setEditing(m)} />
           <StatusToggle resource="models" id={m.id} name={`${m.brand.name} ${m.name}`} isActive={m.isActive} />
         </div>
       ),
