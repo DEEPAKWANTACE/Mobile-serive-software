@@ -14,22 +14,26 @@ import type { Actor } from '../../lib/request-context.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { recordAudit } from '../audit/audit.service.ts';
-import { assertCatalogRow, catalogWhere, writeCatalogBranch } from '../../lib/catalog-scope.ts';
+import { assertCatalogRow, catalogWhere, visiblePartsWhere, writeCatalogBranch } from '../../lib/catalog-scope.ts';
 
 const select = {
   id: true,
   name: true,
   isActive: true,
   brand: { select: { id: true, name: true, branchId: true } },
-  _count: { select: { prices: true } },
+  _count: { select: { parts: true } },
 } satisfies Prisma.DeviceModelSelect;
+
+/** Same as `select`, but counts only the parts the viewer sees in the catalogue. */
+const listSelect = (actor: Actor, query: ModelListQuery) =>
+  ({ ...select, _count: { select: { parts: { where: visiblePartsWhere(actor, query) } } } }) satisfies Prisma.DeviceModelSelect;
 
 type Row = Prisma.DeviceModelGetPayload<{ select: typeof select }>;
 
 const toDto = ({ _count, brand, ...m }: Row): ModelDto => ({
   ...m,
   brand: { id: brand.id, name: brand.name },
-  priceCount: _count.prices,
+  partCount: _count.parts,
   branchId: brand.branchId,
   isGlobal: brand.branchId === null,
 });
@@ -45,7 +49,7 @@ export async function list(query: ModelListQuery, actor: Actor) {
   const [rows, total] = await prisma.$transaction([
     prisma.deviceModel.findMany({
       where,
-      select,
+      select: listSelect(actor, query),
       orderBy: [{ brand: { name: 'asc' } }, { name: 'asc' }],
       ...pageArgs(query),
     }),

@@ -66,6 +66,8 @@ export function JobsPage() {
 
   return (
     <div className={tab === 'show' ? 'flex h-full min-h-0 flex-col gap-2' : 'space-y-4'}>
+      {/* The Add form is centred at a fixed width: keep the title and toolbar in line with it. */}
+      <div className={tab === 'add' ? 'mx-auto w-full max-w-4xl space-y-4' : 'contents'}>
       {tab !== 'show' && (
         <PageHeader
           title={isEngineer ? 'My Jobs' : 'Job Master'}
@@ -95,6 +97,7 @@ export function JobsPage() {
           </Link>
         </div>
       )}
+      </div>
       {/* Remounts when the link changes, so filters always match the box or menu item that was clicked. */}
       {tab === 'show' && <ShowJobs key={params.toString()} />}
       {tab === 'add' && <NewJobPage embedded />}

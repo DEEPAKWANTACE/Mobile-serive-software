@@ -13,7 +13,8 @@ export type BrandCreateInput = z.input<typeof brandCreateSchema>;
 export type BrandCreateData = z.output<typeof brandCreateSchema>;
 export type BrandUpdateData = z.output<typeof brandUpdateSchema>;
 
-export type BrandDto = { id: string; name: string; isActive: boolean; modelCount: number; branchId: string | null; isGlobal: boolean };
+/** partCount: active parts the viewer can see (shared + own branch, minus hidden). */
+export type BrandDto = { id: string; name: string; isActive: boolean; modelCount: number; partCount: number; branchId: string | null; isGlobal: boolean };
 
 // ─── Models ─────────────────────────────────────────────────────────────────
 
@@ -45,8 +46,8 @@ export type ModelDto = {
   name: string;
   isActive: boolean;
   brand: { id: string; name: string };
-  /** Number of faults with a price set for this model. */
-  priceCount: number;
+  /** Active parts for this model the viewer can see (shared + own branch, minus hidden). */
+  partCount: number;
   branchId: string | null;
   isGlobal: boolean;
 };

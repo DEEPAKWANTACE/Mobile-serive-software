@@ -1,4 +1,4 @@
-import { isColorRequiredPart, ROLES, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
+import { ROLES, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -99,32 +99,83 @@ async function assertModelMatchesBrand(data: { brandId?: string | null; deviceMo
   }
 }
 
+/**
+ * Lowest whole number (1, 2, 3 …) not yet used as a part code by any part, shared or of any branch, so a
+ * typed code always finds one part. Codes like "001" count as 1.
+ */
+export async function nextCode(): Promise<string> {
+  const rows = await prisma.$queryRaw<{ code: string }[]>`SELECT code FROM parts WHERE code ~ '^[0-9]{1,9}$'`;
+  const used = new Set(rows.map((r) => Number(r.code)));
+  let n = 1;
+  while (used.has(n)) n++;
+  return String(n);
+}
+
+const isUniqueClash = (e: unknown) => (e as { code?: string }).code === 'P2002';
+
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
-  const { branchId: _ignored, ...fields } = data;
-  return prisma.$transaction(async (tx) => {
-    const row = await tx.part.create({ data: { ...fields, branchId }, select: partSelect });
+  const { branchId: _ignored, code: typed, ...fields } = data;
+  // A blank code gets the next free number; retry if someone else took it at the same moment.
+  for (let attempt = 0; ; attempt++) {
+    const code = typed ?? (await nextCode());
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const row = await tx.part.create({ data: { ...fields, code, branchId }, select: partSelect });
+        await recordAudit(
+          { actorId: actor.sub, action: 'part.created', entityType: 'part', entityId: row.id, metadata: { ...data, code }, ip: actor.ip },
+          tx,
+        );
+        return toPartDto(row);
+      });
+    } catch (e) {
+      if (typed || attempt >= 4 || !isUniqueClash(e)) throw e;
+    }
+  }
+}
+
+/**
+ * Deletes a part that was never used: no stock left, no stock history, jobs, bills, transfers or
+ * adjustment requests. A part with history can only be deactivated, so old records keep their part.
+ */
+export async function remove(id: string, actor: Actor) {
+  const part = await prisma.part.findUnique({
+    where: { id },
+    select: {
+      branchId: true,
+      code: true,
+      name: true,
+      stocks: { where: { quantity: { not: 0 } }, select: { quantity: true } },
+      _count: { select: { movements: true, jobParts: true, estimateLines: true, quotedParts: true, billItems: true, stockTransfers: true, adjustmentRequests: true } },
+    },
+  });
+  if (!part) throw HttpError.notFound('Part not found');
+  assertCatalogRow(actor, part.branchId, { store: true });
+  if (part.stocks.length) throw HttpError.conflict(`${part.code} still has stock. Adjust the stock to 0 first, or deactivate the part.`);
+  const c = part._count;
+  const uses = ([
+    [c.jobParts + c.estimateLines + c.quotedParts, 'jobs'],
+    [c.movements, 'stock history'],
+    [c.billItems, 'purchase bills'],
+    [c.stockTransfers, 'stock transfers'],
+    [c.adjustmentRequests, 'adjustment requests'],
+  ] as const).filter(([n]) => n > 0).map(([, what]) => what);
+  if (uses.length) throw HttpError.conflict(`${part.code} is used in ${uses.join(', ')}, so it cannot be deleted. Deactivate it instead.`);
+  await prisma.$transaction(async (tx) => {
+    await tx.partStock.deleteMany({ where: { partId: id } });
+    await tx.part.delete({ where: { id } });
     await recordAudit(
-      { actorId: actor.sub, action: 'part.created', entityType: 'part', entityId: row.id, metadata: { ...data }, ip: actor.ip },
+      { actorId: actor.sub, action: 'part.deleted', entityType: 'part', entityId: id, branchId: part.branchId, metadata: { code: part.code, name: part.name }, ip: actor.ip },
       tx,
     );
-    return toPartDto(row);
   });
 }
 
 export async function update(id: string, data: PartUpdateData, actor: Actor) {
   await assertModelMatchesBrand(data);
-  const current = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true, category: true, name: true, color: true } });
+  const current = await prisma.part.findUniqueOrThrow({ where: { id }, select: { branchId: true } });
   assertCatalogRow(actor, current.branchId, { store: true });
-  const nextCategory = data.category !== undefined ? data.category : current.category;
-  const nextName = data.name !== undefined ? data.name : current.name;
-  const nextColor = data.color !== undefined ? data.color : current.color;
-  if (isColorRequiredPart(nextCategory, nextName) && !nextColor?.trim()) {
-    throw HttpError.badRequest('Color is compulsory for Combo, Panel, and Full Housing', {
-      color: ['Color is compulsory for Combo, Panel, and Full Housing'],
-    });
-  }
   const { branchId: _ignored, ...changes } = data;
   return prisma.$transaction(async (tx) => {
     const row = await tx.part.update({ where: { id }, data: changes, select: partSelect });

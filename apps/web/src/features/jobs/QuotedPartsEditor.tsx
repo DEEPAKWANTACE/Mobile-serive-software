@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import type { Paginated, PartLookupDto } from '@msm/shared';
+import { Combobox } from '@/components/ui/Combobox';
 import { inputClass } from '@/components/ui/Field';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
@@ -133,6 +134,64 @@ export function QuotedPartsEditor({
         </div>
       )}
 
+      {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
+    </div>
+  );
+}
+
+/**
+ * Compact picker for the job sheet form, styled like the Brand / Model fields: type a code or name, or open the
+ * list of the chosen model's parts; each pick is added below with quantity controls. Optional.
+ */
+export function QuotedPartsPicker({ modelId, branchId, value, onChange }: {
+  modelId: string | null;
+  /** Branch whose stock is shown ('' = the user's own branch). */
+  branchId: string;
+  value: QuotedPick[];
+  onChange: (next: QuotedPick[]) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const term = search.trim();
+  const parts = useQuery({
+    queryKey: ['parts', 'cco-stock', 'job-picker', modelId, branchId, term],
+    queryFn: () =>
+      api.get<Paginated<PartLookupDto>>(`/parts/cco-stock?${toQueryString({
+        pageSize: 100,
+        branchId: branchId || undefined,
+        deviceModelId: term ? undefined : (modelId ?? undefined),
+        search: term || undefined,
+      })}`),
+    enabled: !!modelId || term.length > 0,
+  });
+  const rows = parts.data?.items ?? [];
+  const stockText = (s: number | null) => (s === null ? '' : s > 0 ? ` · ${s} in stock` : ' · out of stock');
+
+  const add = (id: string) => {
+    const p = rows.find((r) => r.id === id);
+    if (!p) return;
+    setSearch('');
+    if (value.some((v) => v.partId === p.id)) {
+      return onChange(value.map((v) => (v.partId === p.id ? { ...v, quantity: Math.min(20, v.quantity + 1) } : v)));
+    }
+    onChange([...value, { partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock }]);
+  };
+  const setQty = (partId: string, quantity: number) =>
+    onChange(quantity < 1 ? value.filter((v) => v.partId !== partId) : value.map((v) => (v.partId === partId ? { ...v, quantity: Math.min(20, quantity) } : v)));
+
+  return (
+    <div className="space-y-2">
+      <Combobox
+        value=""
+        onChange={add}
+        onSearchChange={setSearch}
+        placeholder={modelId ? 'Pick a part of this model, or type code / name' : 'Type a part code or name'}
+        emptyText={parts.isLoading ? 'Loading parts…' : !modelId && !term ? 'Type a part code or name' : 'No part found'}
+        options={rows.map((p) => ({
+          value: p.id,
+          label: `${p.code} · ${partLabel(p)}`,
+          hint: `${formatCurrency(p.sellingPrice)}${stockText(p.stock)}`,
+        }))}
+      />
       {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
     </div>
   );

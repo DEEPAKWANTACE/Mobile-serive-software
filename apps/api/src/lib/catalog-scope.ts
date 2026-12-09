@@ -12,6 +12,16 @@ export function catalogWhere(actor: Actor, query: CatalogListQuery): { OR?: { br
   return branchId ? { OR: [{ branchId: null }, { branchId }] } : { branchId: null };
 }
 
+/** Active parts a viewer sees in the catalogue: shared + their branch's, minus shared parts the branch hid. */
+export function visiblePartsWhere(actor: Actor, query: CatalogListQuery) {
+  const hidingBranch = query.scope === 'global' ? null : (actor.branchId ?? query.branchId ?? null);
+  return {
+    isActive: true,
+    ...catalogWhere(actor, query),
+    ...(hidingBranch ? { hiddenIn: { none: { branchId: hidingBranch } } } : {}),
+  };
+}
+
 /** `store`: the list is one the branch storekeeper keeps too (brands, models, spare parts). */
 type Options = { store?: boolean };
 

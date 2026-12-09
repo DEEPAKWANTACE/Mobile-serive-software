@@ -29,6 +29,9 @@ partRoutes.post('/categories/delete', catWriters, validate({ body: categoryDelet
   await categories.remove(req.body, actorOf(req));
   res.status(204).end();
 });
+partRoutes.get('/next-code', async (_req, res) => {
+  res.json({ code: await partsService.nextCode() });
+});
 partRoutes.get('/lookup', validate({ query: partLookupQuerySchema }), controller.lookup);
 partRoutes.get('/in-stock', validate({ query: partStockQuerySchema }), async (req, res) => {
   res.json(await partsInStock(res.locals.query as { search?: string; branchId?: string }, actorOf(req)));
@@ -44,6 +47,10 @@ partRoutes.post('/:id/hide', hiders, validate({ params: idParamSchema }), async 
 });
 partRoutes.post('/:id/unhide', hiders, validate({ params: idParamSchema }), async (req, res) => {
   await partsService.setHidden(String(req.params.id), false, actorOf(req));
+  res.status(204).end();
+});
+partRoutes.delete('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ params: idParamSchema }), async (req, res) => {
+  await partsService.remove(String(req.params.id), actorOf(req));
   res.status(204).end();
 });
 partRoutes.patch('/:id', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ params: idParamSchema, body: partUpdateSchema }), controller.update);

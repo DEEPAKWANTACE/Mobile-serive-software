@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { ROLES, STORE_ROLES, type BrandDto, type ModelDto, type Paginated, type PartDto, type PartLookupDto } from '@msm/shared';
 import { StatusToggle } from '@/components/StatusToggle';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
@@ -106,6 +107,7 @@ export function PartsCatalogPage() {
               {isStore && <Button variant="link" onClick={() => setDialog({ kind: 'adjust', part: p })}>{isBranchStorekeeper ? 'Request adjust' : 'Adjust'}</Button>}
               {canEditRow(p) && <Button variant="link" onClick={() => setDialog({ kind: 'part', part: p })}>Edit</Button>}
               {canEditRow(p) && <StatusToggle resource="parts" id={p.id} name={`${p.code} ${p.name}`} isActive={p.isActive} />}
+              {canEditRow(p) && <DeletePartButton id={p.id} name={`${p.code} ${p.name}`} />}
             </div>
           ),
         } satisfies Column<PartLookupDto>]
@@ -133,9 +135,9 @@ export function PartsCatalogPage() {
             <ListButton
               key={b.id}
               active={b.id === brandId}
-              onClick={() => (setBrandId(b.id), setModelId(''), setModelSearch(''), setPage(1))}
+              onClick={() => (setBrandId(b.id === brandId ? '' : b.id), setModelId(''), setModelSearch(''), setPage(1))}
               onEdit={canEditRow(b) ? () => setDialog({ kind: 'brand', brand: b }) : undefined}
-              hint={`${b.modelCount}`}
+              hint={`${b.modelCount} model${b.modelCount === 1 ? '' : 's'} (${b.partCount} part${b.partCount === 1 ? '' : 's'})`}
             >
               {b.name}
             </ListButton>
@@ -154,8 +156,9 @@ export function PartsCatalogPage() {
             <ListButton
               key={m.id}
               active={m.id === modelId}
-              onClick={() => (setModelId(m.id), setPage(1))}
+              onClick={() => (setModelId(m.id === modelId ? '' : m.id), setPage(1))}
               onEdit={canEditRow(m) ? () => setDialog({ kind: 'model', model: m }) : undefined}
+              hint={`${m.partCount} part${m.partCount === 1 ? '' : 's'}`}
             >
               {m.name}
             </ListButton>
@@ -283,6 +286,36 @@ function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
   );
 }
 
+/** Deletes a part that was never used; the server refuses (and says why) if it has stock or history. */
+function DeletePartButton({ id, name }: { id: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const del = useMutation({
+    mutationFn: () => api.delete(`/parts/${id}`),
+    onSuccess: () => {
+      toast.success(`${name} deleted`);
+      setOpen(false);
+      void queryClient.invalidateQueries();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  return (
+    <>
+      <Button variant="link" className="text-red-600!" onClick={() => setOpen(true)}>Delete</Button>
+      <ConfirmDialog
+        open={open}
+        title={`Delete ${name}?`}
+        message="The part is removed for good. Parts with stock, stock history or use on jobs or bills cannot be deleted: deactivate those instead."
+        confirmLabel="Delete"
+        danger
+        loading={del.isPending}
+        onConfirm={() => del.mutate()}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
 function ListButton({ active, onClick, onEdit, hint, children }: { active: boolean; onClick: () => void; onEdit?: () => void; hint?: string; children: ReactNode }) {
   return (
     <li className="group flex items-center gap-1">
@@ -293,7 +326,7 @@ function ListButton({ active, onClick, onEdit, hint, children }: { active: boole
         className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm ${active ? 'bg-brand-600 font-semibold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
       >
         <span className="truncate">{children}</span>
-        {hint && <span className={`text-xs ${active ? 'text-white/80' : 'text-slate-400'}`}>{hint}</span>}
+        {hint && <span className={`shrink-0 whitespace-nowrap text-xs ${active ? 'text-white/80' : 'text-slate-400'}`}>{hint}</span>}
       </button>
       {onEdit && (
         <button type="button" onClick={onEdit} aria-label="Edit" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">

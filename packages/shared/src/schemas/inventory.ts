@@ -14,15 +14,6 @@ export const partCode = z
 
 // ─── Parts master ───────────────────────────────────────────────────────────
 
-/** Categories / part names where color selection is compulsory. */
-export const COLOR_REQUIRED_CATEGORIES = ['combo', 'panel', 'full housing'] as const;
-
-export function isColorRequiredPart(category?: string | null, name?: string | null): boolean {
-  const cat = (category ?? '').trim().toLowerCase();
-  const nm = (name ?? '').trim().toLowerCase();
-  return COLOR_REQUIRED_CATEGORIES.some((c) => cat.includes(c) || nm.includes(c));
-}
-
 const partBaseSchema = z.object({
   branchId: z.uuid().nullish(),
   code: partCode,
@@ -38,14 +29,9 @@ const partBaseSchema = z.object({
   reorderLevel: z.coerce.number().int().min(0).max(100_000).default(1),
 });
 
-export const partCreateSchema = partBaseSchema.superRefine((data, ctx) => {
-  if (isColorRequiredPart(data.category, data.name) && !data.color?.trim()) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['color'],
-      message: 'Color is compulsory for Combo, Panel, and Full Housing',
-    });
-  }
+/** Code left blank → the server gives the lowest free number (1, 2, 3 …). Colour is optional. */
+export const partCreateSchema = partBaseSchema.extend({
+  code: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), partCode.optional()),
 });
 export const partUpdateSchema = partBaseSchema.partial().extend({ isActive: z.boolean().optional() });
 export const partListQuerySchema = listQuerySchema.extend({

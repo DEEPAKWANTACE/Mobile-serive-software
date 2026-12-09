@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,7 +21,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
 }) {
   const save = useSave<PartCreateData>('parts');
   const { items: brands } = useOptions<BrandDto>('brands', scope);
-  const { register, handleSubmit, watch, setValue, setError, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
+  const { register, handleSubmit, watch, setValue, getValues, setError, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
     resolver: zodResolver(partCreateSchema),
     defaultValues: {
       code: part?.code ?? '',
@@ -38,10 +39,20 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
     },
   });
   const brandId = watch('brandId');
-  const catWatch = watch('category');
+  const deviceModelId = watch('deviceModelId');
+  const category = watch('category') ?? '';
+  const subcategory = watch('subcategory') ?? '';
   const cats = useQuery({ queryKey: ['part-categories', scope], queryFn: () => api.get<PartCategoryDto[]>(`/parts/categories?${toQueryString({ ...scope, branchId: scopeBranch ?? undefined })}`) });
-  const subOptions = (cats.data ?? []).find((c) => c.name === catWatch)?.subcategories ?? [];
+  const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const catOptions = (cats.data ?? []).map((c) => c.name);
+  const subOptions = ((cats.data ?? []).find((c) => sameName(c.name, category))?.subcategories ?? []).map((s) => s.name);
   const { items: models } = useOptions<ModelDto>('models', { brandId: brandId ?? '' }, { enabled: !!brandId });
+
+  // New part: fill in the lowest free code (1, 2, 3 …); staff can still type their own.
+  const nextCode = useQuery({ queryKey: ['parts', 'next-code'], queryFn: () => api.get<{ code: string }>('/parts/next-code'), enabled: !part, staleTime: 0 });
+  useEffect(() => {
+    if (!part && nextCode.data && !getValues('code')) setValue('code', nextCode.data.code);
+  }, [part, nextCode.data, getValues, setValue]);
 
   const onSubmit = handleSubmit((data) =>
     save.mutate(
@@ -58,30 +69,42 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
 
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label="Part code" required error={errors.code?.message} hint="Short code staff will type, e.g. 105">
-        <input {...register('code')} autoFocus className={`${inputClass} font-mono uppercase`} />
+      <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number is filled in; change it if you like'}>
+        <input {...register('code')} className={`${inputClass} font-mono uppercase`} placeholder={nextCode.isLoading ? 'Loading…' : 'Auto'} />
       </Field>
       <Field label="Part name" required error={errors.name?.message}>
-        <input {...register('name')} className={inputClass} placeholder="e.g. Display – Galaxy S24 OG" />
+        <input {...register('name')} autoFocus className={inputClass} placeholder="e.g. Display – Galaxy S24 OG" />
       </Field>
-      <Field label="Category" error={errors.category?.message} hint="Pick one or type a new one (manage under Store → Part Categories)">
-        <input {...register('category')} list="part-cat-list" className={inputClass} />
-        <datalist id="part-cat-list">{(cats.data ?? []).map((c) => <option key={c.name} value={c.name} />)}</datalist>
+      <Field label="Category" error={errors.category?.message} hint="Manage the list under Store → Part Categories">
+        <select
+          {...register('category', { onChange: () => setValue('subcategory', '') })}
+          value={category}
+          className={inputClass}
+        >
+          <option value="">No category</option>
+          {category && !catOptions.some((c) => sameName(c, category)) && <option value={category}>{category}</option>}
+          {catOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
       </Field>
-      <Field label="Subcategory" error={errors.subcategory?.message} hint="e.g. Not glowing, Broken, No touch">
-        <input {...register('subcategory')} list="part-sub-list" className={inputClass} />
-        <datalist id="part-sub-list">{subOptions.map((s) => <option key={s.name} value={s.name} />)}</datalist>
+      <Field label="Subcategory" error={errors.subcategory?.message} hint={category ? `Subcategories of ${category}` : 'Pick a category first'}>
+        <select {...register('subcategory')} value={subcategory} disabled={!category} className={inputClass}>
+          <option value="">No subcategory</option>
+          {subcategory && !subOptions.some((s) => sameName(s, subcategory)) && <option value={subcategory}>{subcategory}</option>}
+          {subOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
       </Field>
-      <Field label="Colour" error={errors.color?.message} hint="e.g. Black, Blue — give each colour its own part code">
+      <Field label="Colour" error={errors.color?.message} hint="Optional, e.g. Black, Blue">
         <input {...register('color')} list="part-color-list" className={inputClass} />
         <datalist id="part-color-list">{['Black', 'Blue', 'Green', 'Gold', 'White', 'Silver', 'Red'].map((c) => <option key={c} value={c} />)}</datalist>
       </Field>
       <Field label="Brand" hint="Optional — leave blank for universal parts">
         <select
           {...register('brandId', { setValueAs: (v: string | null) => v || null, onChange: () => setValue('deviceModelId', null) })}
+          value={brandId ?? ''}
           className={inputClass}
         >
           <option value="">Any brand</option>
+          {brandId && !brands.some((b) => b.id === brandId) && <option value={brandId}>{part?.brand?.name ?? 'Selected brand'}</option>}
           {brands.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}
@@ -90,9 +113,9 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         </select>
       </Field>
       <Field label="Model" error={errors.deviceModelId?.message}>
-        <select {...register('deviceModelId', { setValueAs: (v: string | null) => v || null })} disabled={!brandId} className={inputClass}>
+        <select {...register('deviceModelId', { setValueAs: (v: string | null) => v || null })} value={deviceModelId ?? ''} disabled={!brandId} className={inputClass}>
           <option value="">Any model</option>
-          {part?.model && !models.some((m) => m.id === part.model!.id) && <option value={part.model.id}>{part.model.name}</option>}
+          {deviceModelId && !models.some((m) => m.id === deviceModelId) && <option value={deviceModelId}>{part?.model?.id === deviceModelId ? part.model.name : 'Selected model'}</option>}
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}

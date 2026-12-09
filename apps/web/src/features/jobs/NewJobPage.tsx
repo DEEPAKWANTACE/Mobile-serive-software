@@ -43,7 +43,7 @@ import { PhotoPicker } from './PhotoPicker';
 import { useAuth } from '@/features/auth/auth-context';
 import { DeadlinePicker } from './DeadlinePicker';
 import { AreaPicker, useBranchArea, type Area } from '@/features/geo/AreaPicker';
-import { QuotedPartsEditor, quotedTotal, type QuotedPick } from './QuotedPartsEditor';
+import { QuotedPartsPicker, quotedTotal, type QuotedPick } from './QuotedPartsEditor';
 
 type IntakeKind = Exclude<PhotoKind, 'RWR'>;
 const emptyPhotos = (): Record<IntakeKind, File[]> => ({ CUSTOMER: [], ID_PROOF: [], DEVICE: [], PHYSICAL_CONDITION: [] });
@@ -261,7 +261,6 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   const faultsTotal = selectedFaults.reduce((sum, f) => sum + (priceOf(f.priceId) ?? 0), 0);
   const partsTotal = quotedTotal(quotedParts);
   const pricedTotal = faultsTotal + partsTotal;
-  const modelLabel = [brands.find((b) => b.id === brandId)?.name, models.find((m) => m.id === modelId)?.name].filter(Boolean).join(' ');
   const unpricedCount = selectedFaults.filter((f) => priceOf(f.priceId) === undefined).length;
 
   const submit = useMutation({
@@ -497,6 +496,20 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
               </Field>
             </>
           )}
+          {jobType === 'MOBILE' && (
+            <Field
+              label="Spare parts (optional)"
+              className="sm:col-span-2"
+              hint="Printed on the job sheet as a quote; stock is not reduced."
+            >
+              <QuotedPartsPicker
+                modelId={manualDevice ? null : (modelId || null)}
+                branchId={formBranch}
+                value={quotedParts}
+                onChange={setQuotedParts}
+              />
+            </Field>
+          )}
           <Field label="IMEI 1 (optional)" className={jobType === 'MOBILE' ? '' : 'hidden'} {...err(errors.imei?.message)} hint="15 digits. Dial *#06# or tap scan">
             <ImeiInput {...register('imei')} invalid={!!errors.imei} />
           </Field>
@@ -528,21 +541,6 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
           </label>
         </div>
       </Card>
-
-      {jobType === 'MOBILE' && (
-        <Card
-          title={modelId && !manualDevice ? `Spare parts for ${modelLabel || 'this model'}` : 'Spare parts'}
-          subtitle="Part name, code, stock and price. Parts you add print on the job sheet; stock is not reduced."
-        >
-          <QuotedPartsEditor
-            modelId={manualDevice ? null : (modelId || null)}
-            modelLabel={modelLabel}
-            branchId={formBranch}
-            value={quotedParts}
-            onChange={setQuotedParts}
-          />
-        </Card>
-      )}
 
       {!extraDevices.length ? (
         <div className="theme-panel flex items-center justify-between gap-3 rounded-xl bg-white px-4 py-2.5 ring-1 ring-slate-200/80">
