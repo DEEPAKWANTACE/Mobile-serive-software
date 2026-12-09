@@ -24,7 +24,7 @@ export async function notifyWaitingJobsForPart(
       branchId,
       status: 'SPARE_PENDING',
       OR: [
-        { jobParts: { some: { partId, status: 'NOT_AVAILABLE' } } },
+        { parts: { some: { partId, status: 'NOT_AVAILABLE' } } },
         { purchaseOrders: { some: { status: { notIn: ['REJECTED', 'CLOSED'] } } } },
         { sparePart: { contains: part.code, mode: 'insensitive' } },
         { sparePart: { contains: part.name, mode: 'insensitive' } },
