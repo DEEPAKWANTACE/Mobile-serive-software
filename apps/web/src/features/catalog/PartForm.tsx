@@ -27,7 +27,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
 }) {
   const save = useSave<PartCreateData>('parts');
   const { items: brands } = useOptions<BrandDto>('brands', scope);
-  const { register, handleSubmit, watch, setValue, getValues, setError, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
+  const { register, handleSubmit, watch, setValue, getValues, setError, reset, setFocus, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
     resolver: zodResolver(partCreateSchema),
     defaultValues: {
       code: part?.code ?? '',
@@ -68,7 +68,10 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
     if (!part && nextCode.data && !getValues('code')) setValue('code', nextCode.data.code);
   }, [part, nextCode.data, getValues, setValue]);
 
-  const onSubmit = handleSubmit((data) =>
+  // "Save & add another": after saving, the form stays open for the next part. Categories and phones are kept
+  // (the next part is usually for the same phone); code, name, colour and rates are cleared.
+  const [pending, setPending] = useState<'save' | 'add-another'>('save');
+  const submit = (again: boolean) => handleSubmit((data) =>
     save.mutate(
       {
         id: part?.id,
@@ -81,12 +84,25 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
       {
         onSuccess: () => {
           toast.success(part ? 'Part updated' : 'Part added');
-          onDone();
+          if (!again) return onDone();
+          reset({ code: '', name: '', color: '', branchId: scopeBranch, sellingPrice: '' as unknown as number, branchSalePrice: '' as unknown as number, costPrice: '' as unknown as number, reorderLevel: 1 });
+          void nextCode.refetch().then((r) => {
+            if (r.data && !getValues('code')) setValue('code', r.data.code);
+          });
+          setTimeout(() => setFocus('name'), 0);
         },
         onError: (err) => handleFormError(err, setError),
       },
     ),
   );
+  const onSubmit = (e: React.FormEvent) => {
+    setPending('save');
+    return submit(false)(e);
+  };
+  const onSaveAndAdd = () => {
+    setPending('add-another');
+    void submit(true)();
+  };
 
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -213,7 +229,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         <input {...register('reorderLevel')} type="number" min={0} className={inputClass} />
       </Field>
       <div className="sm:col-span-2">
-        <FormActions onCancel={onDone} loading={save.isPending} />
+        <FormActions onCancel={onDone} loading={save.isPending} pending={pending} onSaveAndAdd={part ? undefined : onSaveAndAdd} />
       </div>
     </form>
   );
