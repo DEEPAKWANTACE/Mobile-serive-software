@@ -45,13 +45,18 @@ export function PartsCatalogPage() {
     canEdit && (isGlobalEditor || (!row.isGlobal && row.branchId === user?.branch?.id));
   const isStore = !!role && STORE_ROLES.includes(role) && !viewingOther && !!branchId;
   const isBranchStorekeeper = role === ROLES.STOREKEEPER;
+  /** Branch Manager / storekeeper of a branch: may hide shared parts from their own branch's lists. */
+  const canHide = (role === ROLES.BRANCH_MANAGER || role === ROLES.STOREKEEPER) && !!user?.branch?.id;
+  const hideable = (row: { isGlobal: boolean }) => canHide && row.isGlobal;
 
   const [brandId, setBrandId] = useState('');
   const [modelId, setModelId] = useState('');
   const [brandSearch, setBrandSearch] = useState('');
   const [modelSearch, setModelSearch] = useState('');
   const [partSearch, setPartSearch] = useState('');
-  const [showInactive, setShowInactive] = useState(false);
+  const [view, setView] = useState<'active' | 'inactive' | 'hidden'>('active');
+  const showInactive = view === 'inactive';
+  const showHidden = view === 'hidden';
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -63,12 +68,13 @@ export function PartsCatalogPage() {
   const model = models.data?.items.find((m) => m.id === modelId);
   const term = partSearch.trim();
   const parts = useQuery({
-    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term, showInactive, page],
+    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term, view, page],
     queryFn: () =>
       api.get<Paginated<PartLookupDto>>(`/parts/cco-stock?${toQueryString({
         page,
         pageSize: 50,
         isActive: showInactive ? false : undefined,
+        hidden: showHidden || undefined,
         branchId: branchId || undefined,
         brandId: brandId || undefined,
         deviceModelId: modelId || undefined,
@@ -110,6 +116,7 @@ export function PartsCatalogPage() {
               {canEditRow(p) && <Button variant="link" onClick={() => setDialog({ kind: 'part', part: p })}>Edit</Button>}
               {canEditRow(p) && <StatusToggle resource="parts" id={p.id} name={`${p.code} ${p.name}`} isActive={p.isActive} />}
               {canEditRow(p) && <DeletePartButton id={p.id} name={`${p.code} ${p.name}`} />}
+              {hideable(p) && <HidePartButton id={p.id} name={`${p.code} ${p.name}`} hidden={showHidden} />}
             </div>
           ),
         } satisfies Column<PartLookupDto>]
@@ -172,13 +179,15 @@ export function PartsCatalogPage() {
             <h2 className="font-semibold text-slate-900">
               {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : brand ? `${brand.name} parts` : 'All parts'}
               {showInactive && ' (inactive)'}
+              {showHidden && ' (hidden from this branch)'}
               {parts.data && <span className="ml-1.5 text-sm font-normal text-slate-500">({parts.data.total})</span>}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
-              <select value={showInactive ? 'false' : 'true'} onChange={(e) => (setShowInactive(e.target.value === 'false'), setPage(1))} aria-label="Part status" className={`${inputClass} w-32! py-1.5!`}>
-                <option value="true">Active</option>
-                <option value="false">Inactive</option>
+              <select value={view} onChange={(e) => (setView(e.target.value as typeof view), setPage(1), setSelected(new Set()))} aria-label="Part status" className={`${inputClass} w-36! py-1.5!`}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                {canHide && <option value="hidden">Hidden here</option>}
               </select>
             )}
             {canEdit && (
@@ -203,7 +212,14 @@ export function PartsCatalogPage() {
               selected={selected}
               onSelectedChange={setSelected}
               noun="part"
-              actions={[
+              actions={showHidden ? [
+                { label: 'Show again in this branch', run: (id) => api.post(`/parts/${id}/unhide`, {}) },
+              ] : [
+                ...(canHide ? [{
+                  label: 'Hide from this branch',
+                  confirm: 'Shared parts are hidden from this branch’s lists only; other branches still see them. Find them later under "Hidden here". Your own parts are skipped: deactivate or delete those.',
+                  run: (id: string) => api.post(`/parts/${id}/hide`, {}),
+                }] : []),
                 ...activeActions('parts'),
                 {
                   label: 'Delete',
@@ -219,7 +235,7 @@ export function PartsCatalogPage() {
             rows={parts.data?.items}
             rowKey={(p) => p.id}
             isLoading={parts.isLoading}
-            {...(canEdit && { selected, onSelectedChange: setSelected, canSelect: canEditRow })}
+            {...(canEdit && { selected, onSelectedChange: setSelected, canSelect: (p: PartLookupDto) => canEditRow(p) || hideable(p) })}
             emptyMessage={term ? 'No part matches your search' : showInactive ? 'No inactive parts' : modelId ? 'No parts for this model yet' : 'No parts yet'}
           />
           {parts.data && parts.data.total > parts.data.pageSize && (
@@ -302,6 +318,24 @@ function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
         {loading ? <p className="py-3 text-sm text-slate-500">Loading…</p> : items.length ? <ul className="space-y-0.5">{children}</ul> : <p className="py-3 text-sm text-slate-500">{empty}</p>}
       </div>
     </section>
+  );
+}
+
+/** Branch staff can't change a shared part, but can hide it from their own branch's lists (or show it again). */
+function HidePartButton({ id, name, hidden }: { id: string; name: string; hidden: boolean }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: () => api.post(`/parts/${id}/${hidden ? 'unhide' : 'hide'}`, {}),
+    onSuccess: () => {
+      toast.success(hidden ? `${name} shown again in this branch` : `${name} hidden from this branch`);
+      void queryClient.invalidateQueries();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  return (
+    <Button variant="link" loading={toggle.isPending} onClick={() => toggle.mutate()} title={hidden ? undefined : 'Shared part: hide it from this branch only'}>
+      {hidden ? 'Show again' : 'Hide'}
+    </Button>
   );
 }
 

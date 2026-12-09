@@ -19,6 +19,19 @@
 
 - Do not run tests on every prompt. Run them when requested or when a change clearly needs verification.
 
+## UI interactions (micro-interactions)
+
+Every new or changed screen should follow these. Keep interactions **subtle, smooth and purposeful**: short transitions (150–200 ms), clean icons (`lucide-react`), and a clear state for every control.
+
+- **Buttons** (`components/ui/Button`): visible hover and a small press effect; a `loading` spinner while saving, and disabled while busy (never a double submit). Icon + label for main actions (Add, Save, Next →, ← Back, Download, Print). Destructive actions use the `danger` variant (red) and always ask first through `ConfirmDialog`, never `window.confirm`.
+- **States**: every action ends in a clear result: a success toast ("Saved", "Part added"), or an error toast or inline field error in plain words. Show loading ("Loading…", spinner or skeleton) and a friendly empty state ("No parts yet") instead of a blank area.
+- **Choices**: a toggle switch for on/off settings, a checkbox for multi-select (with select-all and the `BulkBar` for bulk actions), radio buttons for one-of-few, segmented tabs for switching views (e.g. Show / Add / Edit), a dropdown or the type-to-search `Combobox` for long lists, and a − 1 + stepper for small quantities.
+- **Feedback on data**: badges for status and stock (`StatusBadge`, `StockBadge`), progress bars or rings for completion, and counters next to list items (e.g. "81 models (30 parts)").
+- **Inputs**: a clear focus ring on the focused field, hints under the field, and errors shown right at the field.
+- **Overlays**: a `Modal` for forms, a `ConfirmDialog` for anything destructive, tooltips (`title`) for icon-only buttons, and an accordion or "Read more" for long text.
+- **Lists**: clicking a selected item again deselects it; selections and filters reset predictably; bulk actions report how many worked and why any failed.
+- Prefer the existing components in `apps/web/src/components/ui` over new one-off styles.
+
 <!-- vaultline-config:start -->
 ## Config backups (Vaultline)
 
