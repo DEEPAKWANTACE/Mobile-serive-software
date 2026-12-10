@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Palette, X } from 'lucide-react';
 import { useTheme } from './theme-context';
-import { THEMES, type ThemeMode } from './themes';
+import { THEMES, type ThemeDefinition } from './themes';
 
-const GROUPS: readonly { mode: ThemeMode; label: string }[] = [
+type Tab = 'dark' | 'light' | 'professional' | 'vibrant';
+const GROUPS: readonly { mode: Tab; label: string }[] = [
   { mode: 'dark', label: 'Dark themes' },
   { mode: 'light', label: 'Light themes' },
+  { mode: 'professional', label: 'Professional' },
+  { mode: 'vibrant', label: 'Vibrant' },
 ];
+const tabOf = (t: ThemeDefinition): Tab => t.group ?? t.mode;
 
 export function ThemePicker() {
   const { theme, setTheme, glass, setGlass } = useTheme();
   const [open, setOpen] = useState(false);
-  const [activeMode, setActiveMode] = useState<ThemeMode>(theme.mode);
+  const [activeMode, setActiveMode] = useState<Tab>(tabOf(theme));
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -22,8 +26,8 @@ export function ThemePicker() {
   }, [open]);
 
   useEffect(() => {
-    if (open) setActiveMode(theme.mode);
-  }, [open, theme.mode]);
+    if (open) setActiveMode(tabOf(theme));
+  }, [open, theme]);
 
   return (
     <>
@@ -76,7 +80,7 @@ export function ThemePicker() {
               onClick={() => setActiveMode(group.mode)}
             >
               {group.label}
-              <span>{THEMES.filter((item) => item.mode === group.mode).length}</span>
+              <span>{THEMES.filter((item) => tabOf(item) === group.mode).length}</span>
             </button>
           ))}
         </div>
@@ -94,7 +98,7 @@ export function ThemePicker() {
 
         <section role="tabpanel" aria-label={GROUPS.find((group) => group.mode === activeMode)?.label}>
           <div className="theme-grid">
-              {THEMES.filter((item) => item.mode === activeMode).map((item) => {
+              {THEMES.filter((item) => tabOf(item) === activeMode).map((item) => {
                 const selected = theme.id === item.id;
                 return (
                   <button

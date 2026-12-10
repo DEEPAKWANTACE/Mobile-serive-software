@@ -8,7 +8,15 @@ export type ThemeDefinition = {
   /** Background, section, surface, raised surface, text, accent, accent text. */
   colors: readonly [string, string, string, string, string, string, string];
   signature?: boolean;
+  /** Shown under its own tab in the picker (instead of Dark / Light). */
+  group?: 'professional' | 'vibrant';
 };
+
+const vivid = (id: string, name: string, mode: ThemeMode, description: string, colors: ThemeDefinition['colors']): ThemeDefinition =>
+  ({ id, name, mode, description, colors, group: 'vibrant' });
+
+const pro = (id: string, name: string, mode: ThemeMode, description: string, colors: ThemeDefinition['colors']): ThemeDefinition =>
+  ({ id, name, mode, description, colors, group: 'professional' });
 
 /** Keep palette values together so the picker, persistence and CSS variables
  * share one source of truth. */
@@ -49,6 +57,48 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: 'saffron-dark', name: 'Saffron Dark', mode: 'dark', description: 'Warm saffron orange with dark elegance', colors: ['#19120b', '#271c11', '#2e2114', '#362412', '#e9e6e2', '#ff8c1a', '#19120b'] },
   { id: 'sage-dark', name: 'Sage Dark', mode: 'dark', description: 'Muted sage green for calming interfaces', colors: ['#11190f', '#1a2617', '#1e2d1b', '#1f321b', '#dee3dd', '#5eb34d', '#11190f'] },
   { id: 'sage-light', name: 'Sage Light', mode: 'light', description: 'Soft sage green for peaceful light themes', colors: ['#f5faf4', '#ecf5ea', '#ecf5ea', '#e4eee2', '#212e1f', '#50a63f', '#f5faf4'] },
+  // Professional palettes: calm backgrounds with one confident accent, made for long working days.
+  pro('pro-corporate-navy', 'Corporate Navy', 'light', 'Crisp white with classic navy, for a banking-grade look', ['#f6f8fb', '#eaeff5', '#eef2f7', '#e2e8f0', '#14213d', '#1f3a68', '#ffffff']),
+  pro('pro-terracotta', 'Terracotta Sand', 'light', 'Warm sand with earthy terracotta accents', ['#fbf7f2', '#f3ebe1', '#f6efe6', '#ece2d5', '#2b211b', '#b4502f', '#ffffff']),
+  pro('pro-olive', 'Olive Grove', 'light', 'Soft ivory with muted olive green', ['#f7f8f2', '#eceee2', '#f0f2e8', '#e3e6d6', '#23271a', '#5f7032', '#ffffff']),
+  pro('pro-ink-mint', 'Ink & Mint', 'light', 'Fresh mint whites with deep green ink', ['#f4faf8', '#e6f3ef', '#ebf5f2', '#dceee8', '#132a26', '#0f7f63', '#ffffff']),
+  pro('pro-plum-linen', 'Plum Linen', 'light', 'Linen tones with a refined plum accent', ['#faf6f9', '#f0e8ee', '#f4edf2', '#e9dee6', '#2a1a26', '#7b2e66', '#ffffff']),
+  pro('pro-sapphire', 'Sapphire Mist', 'light', 'Airy blue-grey with a strong sapphire', ['#f5f8fe', '#e7eefb', '#ecf2fc', '#dde6f6', '#111c33', '#2457c5', '#ffffff']),
+  pro('pro-mocha', 'Mocha Cream', 'light', 'Creamy neutrals with rich mocha brown', ['#faf7f3', '#f0e9e1', '#f4eee7', '#e8dfd4', '#2a2019', '#7a5236', '#ffffff']),
+  pro('pro-coral-navy', 'Coral & Navy', 'light', 'Navy text with a lively coral highlight', ['#fdf7f5', '#f5e9e5', '#f8eeea', '#eee0db', '#1b2540', '#c94f30', '#ffffff']),
+  pro('pro-nordic', 'Nordic Grey', 'light', 'Quiet Scandinavian greys with slate blue', ['#f6f7f8', '#eceef0', '#f0f2f4', '#e2e5e9', '#1e2328', '#4a6274', '#ffffff']),
+  pro('pro-sandstone-teal', 'Sandstone Teal', 'light', 'Sandstone background with a deep teal', ['#fbf8f1', '#f1ebdd', '#f5f0e4', '#e9e1cf', '#1f2a2a', '#137a7f', '#ffffff']),
+  pro('pro-charcoal-gold', 'Charcoal Gold', 'dark', 'Charcoal black with polished gold', ['#121212', '#1a1a1a', '#1f1f1f', '#2a2722', '#f2ede3', '#d4a23c', '#121212']),
+  pro('pro-midnight-navy', 'Midnight Navy', 'dark', 'Deep navy night with a clear blue', ['#0b1220', '#111a2e', '#152038', '#1b2944', '#e6ecf5', '#4f8cff', '#0b1220']),
+  pro('pro-graphite-orange', 'Graphite Orange', 'dark', 'Graphite greys with a bold safety orange', ['#141516', '#1c1e20', '#222427', '#2b2d31', '#eceef0', '#ff7a2f', '#141516']),
+  pro('pro-espresso', 'Espresso', 'dark', 'Dark roast browns with caramel', ['#16110e', '#201915', '#271f1a', '#30261f', '#efe6dd', '#c8875a', '#16110e']),
+  pro('pro-deep-teal', 'Deep Teal', 'dark', 'Deep sea teal with a bright aqua', ['#0a1716', '#0f2220', '#132a28', '#183431', '#e3efed', '#2fb8a6', '#0a1716']),
+  pro('pro-wine', 'Wine Cellar', 'dark', 'Dark wine tones with a rosé accent', ['#170b10', '#221117', '#2a151d', '#341a24', '#f1e4e9', '#d0507a', '#170b10']),
+  pro('pro-pine-copper', 'Pine & Copper', 'dark', 'Pine green darkness with warm copper', ['#0d1511', '#132019', '#17281f', '#1d3127', '#e4ece7', '#d07a3f', '#0d1511']),
+  pro('pro-royal-plum', 'Royal Plum', 'dark', 'Royal plum with soft violet light', ['#120d1a', '#1a1326', '#20182f', '#291e3b', '#ece6f5', '#a77bf0', '#120d1a']),
+  pro('pro-steel-cyan', 'Steel Cyan', 'dark', 'Cool steel with an electric cyan', ['#0e1418', '#151d23', '#19232a', '#202c35', '#e3eaef', '#38bdf8', '#0e1418']),
+  pro('pro-obsidian-lime', 'Obsidian Lime', 'dark', 'Obsidian black with a sharp lime', ['#0f110d', '#161a13', '#1b2017', '#23291d', '#e8eee2', '#a3e635', '#0f110d']),
+  // Vibrant RGB palettes: saturated accents across the colour wheel.
+  vivid('rgb-red', 'Signal Red', 'dark', 'Pure RGB red on near-black', ['#120808', '#1c0c0c', '#231010', '#2e1414', '#f6e9e9', '#ff2d2d', '#120808']),
+  vivid('rgb-orange', 'Neon Orange', 'dark', 'Glowing orange on deep charcoal', ['#140d07', '#1e140b', '#26190e', '#312012', '#f7ede3', '#ff8a00', '#140d07']),
+  vivid('rgb-yellow', 'Electric Yellow', 'dark', 'High-voltage yellow on graphite', ['#12110a', '#1b1a0f', '#222013', '#2c2a18', '#f5f3e1', '#ffe600', '#12110a']),
+  vivid('rgb-lime', 'Acid Lime', 'dark', 'Acid lime green on black', ['#0d1208', '#141b0c', '#192210', '#202c14', '#ecf5e1', '#9dff00', '#0d1208']),
+  vivid('rgb-green', 'Pure Green', 'dark', 'RGB green, clean and bright', ['#07120a', '#0b1b10', '#0e2214', '#122c1a', '#e3f6e8', '#00e676', '#07120a']),
+  vivid('rgb-aqua', 'Aqua Glow', 'dark', 'Glowing aqua on deep sea black', ['#061212', '#0a1b1b', '#0d2222', '#112c2c', '#e1f6f6', '#00f0e0', '#061212']),
+  vivid('rgb-cyan', 'Cyber Cyan', 'dark', 'Cyberpunk cyan on midnight', ['#060f14', '#0a171e', '#0d1d26', '#112531', '#e1f1f8', '#00c8ff', '#060f14']),
+  vivid('rgb-blue', 'Pure Blue', 'dark', 'Saturated RGB blue on navy black', ['#070a16', '#0b1021', '#0e1429', '#131a36', '#e4e8f8', '#2f6bff', '#ffffff']),
+  vivid('rgb-violet', 'Ultra Violet', 'dark', 'Ultra violet on deep indigo', ['#0d0816', '#140c21', '#191029', '#211536', '#eee6f8', '#8f3dff', '#ffffff']),
+  vivid('rgb-magenta', 'Hot Magenta', 'dark', 'Hot magenta on dark plum', ['#140711', '#1e0b1a', '#260e21', '#31122b', '#f8e4f3', '#ff1fce', '#140711']),
+  vivid('rgb-pink', 'Neon Pink', 'dark', 'Neon pink on midnight', ['#14080e', '#1e0c15', '#26101b', '#311423', '#f8e6ee', '#ff3d8b', '#14080e']),
+  vivid('rgb-spectrum', 'Spectrum', 'dark', 'Black stage with a full-spectrum purple-pink', ['#0a0a0f', '#111118', '#16161f', '#1e1e2a', '#f0f0f6', '#c13dff', '#ffffff']),
+  vivid('rgb-red-light', 'Red Pop', 'light', 'White with a punchy RGB red', ['#fff8f8', '#fdeaea', '#fff0f0', '#f8dede', '#2a0f0f', '#e01010', '#ffffff']),
+  vivid('rgb-orange-light', 'Tangerine', 'light', 'Bright tangerine on warm white', ['#fffaf4', '#fdefe0', '#fff4e8', '#f8e3cc', '#2a1a0a', '#e86a00', '#ffffff']),
+  vivid('rgb-yellow-light', 'Sunbeam', 'light', 'Sunbeam yellow with dark ink', ['#fffef2', '#fdf9d8', '#fffbe0', '#f6efbf', '#26230a', '#ffd400', '#26230a']),
+  vivid('rgb-green-light', 'Leaf Pop', 'light', 'Vivid leaf green on bright white', ['#f5fff8', '#e2fbe9', '#ebfdf0', '#d3f3dc', '#0c2614', '#00a84f', '#ffffff']),
+  vivid('rgb-cyan-light', 'Pool Cyan', 'light', 'Swimming-pool cyan on white', ['#f3fdff', '#dff6fb', '#e8fafd', '#cdeef6', '#082a33', '#0098c7', '#ffffff']),
+  vivid('rgb-blue-light', 'Cobalt Pop', 'light', 'Cobalt blue on crisp white', ['#f6f8ff', '#e5ebff', '#edf1ff', '#d8e1fb', '#0c1433', '#1f4fff', '#ffffff']),
+  vivid('rgb-violet-light', 'Grape Pop', 'light', 'Juicy violet on soft white', ['#faf6ff', '#efe5ff', '#f4edff', '#e3d6fa', '#1d0f33', '#7a1fff', '#ffffff']),
+  vivid('rgb-magenta-light', 'Fuchsia Pop', 'light', 'Fuchsia magenta on blush white', ['#fff6fc', '#fde4f5', '#ffedf9', '#f6d3ea', '#2e0b23', '#d6009e', '#ffffff']),
 ];
 
 export const DEFAULT_THEME_ID = 'steel-blue';

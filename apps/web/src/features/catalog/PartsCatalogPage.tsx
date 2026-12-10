@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { PackagePlus, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
@@ -56,7 +56,16 @@ export function PartsCatalogPage() {
   const brandId = brandIds.length === 1 ? brandIds[0]! : '';
   const modelId = modelIds.length === 1 ? modelIds[0]! : '';
   const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
-  const setBrands = (next: string[]) => (setBrandIds(next), setModelIds([]), setModelSearch(''), setPage(1));
+  // Ticking another brand keeps the models already ticked; unticking a brand drops only that brand's models.
+  const setBrands = (next: string[]) => {
+    const dropped = brandIds.filter((id) => !next.includes(id));
+    if (!next.length) setModelIds([]);
+    else if (dropped.length) setModelIds((ids) => ids.filter((id) => !dropped.includes(modelBrand.current.get(id) ?? '')));
+    setBrandIds(next);
+    setPage(1);
+  };
+  /** Model id → brand id, remembered for every model seen, so a hidden model can still be matched to its brand. */
+  const modelBrand = useRef(new Map<string, string>());
   const setModels = (next: string[]) => (setModelIds(next), setPage(1));
   const [brandSearch, setBrandSearch] = useState('');
   const [modelSearch, setModelSearch] = useState('');
@@ -71,6 +80,7 @@ export function PartsCatalogPage() {
 
   const brands = useList<BrandDto>('brands', { isActive: true, pageSize: 200, search: brandSearch.trim() || undefined, ...scope });
   const models = useList<ModelDto>('models', { isActive: true, pageSize: 200, brandId: brandIds.join(','), search: modelSearch.trim() || undefined, ...scope }, { enabled: brandIds.length > 0 });
+  for (const m of models.data?.items ?? []) modelBrand.current.set(m.id, m.brand.id);
   const brand = brands.data?.items.find((b) => b.id === brandId);
   const model = models.data?.items.find((m) => m.id === modelId);
   const term = partSearch.trim();
