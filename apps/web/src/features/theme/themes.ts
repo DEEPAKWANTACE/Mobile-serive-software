@@ -15,8 +15,11 @@ export type ThemeDefinition = {
 const vivid = (id: string, name: string, mode: ThemeMode, description: string, colors: ThemeDefinition['colors']): ThemeDefinition =>
   ({ id, name, mode, description, colors, group: 'vibrant' });
 
+/** The "Signature preset" button: this theme, glass effect off. */
+export const SIGNATURE_THEME_ID = 'pro-terracotta';
+
 const pro = (id: string, name: string, mode: ThemeMode, description: string, colors: ThemeDefinition['colors']): ThemeDefinition =>
-  ({ id, name, mode, description, colors, group: 'professional' });
+  ({ id, name, mode, description, colors, group: 'professional', ...(id === SIGNATURE_THEME_ID && { signature: true }) });
 
 /** Keep palette values together so the picker, persistence and CSS variables
  * share one source of truth. */
@@ -38,7 +41,7 @@ export const THEMES: readonly ThemeDefinition[] = [
   { id: 'sky-light', name: 'Sky Light', mode: 'light', description: 'Bright sky blue theme like a clear day', colors: ['#f5fcff', '#e8f6fc', '#ebf5fa', '#e2edf3', '#1f292e', '#25aff4', '#f5fcff'] },
   { id: 'coral-light', name: 'Coral Light', mode: 'light', description: 'Vibrant coral theme with warm pink accents', colors: ['#fff5f7', '#fce8eb', '#faebed', '#f3e2e5', '#2e1f21', '#ed5e76', '#fff5f7'] },
   { id: 'lemon-light', name: 'Lemon Light', mode: 'light', description: 'Bright lemon yellow theme for energy and focus', colors: ['#fffff5', '#fcfce8', '#fafaeb', '#f3f3e2', '#2e2e1f', '#f2f20d', '#2e2e1f'] },
-  { id: 'steel-blue', name: 'Steel Blue', mode: 'dark', description: 'Sophisticated steel blue with grayish undertones', colors: ['#0f1419', '#171f26', '#171f26', '#1b2632', '#e2e6e9', '#70a6db', '#0f1419'], signature: true },
+  { id: 'steel-blue', name: 'Steel Blue', mode: 'dark', description: 'Sophisticated steel blue with grayish undertones', colors: ['#0f1419', '#171f26', '#171f26', '#1b2632', '#e2e6e9', '#70a6db', '#0f1419'] },
   { id: 'steel-blue-light', name: 'Steel Blue Light', mode: 'light', description: 'Light steel blue perfect for professional environments', colors: ['#f8fafc', '#eef2f6', '#f1f5f8', '#e6ebf0', '#1d2630', '#70a6db', '#f8fafc'] },
   { id: 'dusty-blue', name: 'Dusty Blue', mode: 'dark', description: 'Muted dusty blue with vintage charm', colors: ['#101418', '#181e25', '#181e25', '#1d2530', '#e2e5e9', '#6190d1', '#101418'] },
   { id: 'dusty-blue-light', name: 'Dusty Blue Light', mode: 'light', description: 'Soft dusty blue for elegant light themes', colors: ['#f8fafc', '#eff2f5', '#f2f4f8', '#e7eaef', '#1f252e', '#6190d1', '#f8fafc'] },

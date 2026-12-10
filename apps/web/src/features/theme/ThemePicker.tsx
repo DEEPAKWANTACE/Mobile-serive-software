@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Palette, X } from 'lucide-react';
 import { useTheme } from './theme-context';
-import { THEMES, type ThemeDefinition } from './themes';
+import { SIGNATURE_THEME_ID, THEMES, type ThemeDefinition } from './themes';
 
 type Tab = 'dark' | 'light' | 'professional' | 'vibrant';
 const GROUPS: readonly { mode: Tab; label: string }[] = [
@@ -58,8 +58,8 @@ export function ThemePicker() {
             type="button"
             className="theme-signature"
             onClick={() => {
-              setTheme('steel-blue');
-              setGlass(true);
+              setTheme(SIGNATURE_THEME_ID);
+              setGlass(false);
             }}
           >
             Signature preset
