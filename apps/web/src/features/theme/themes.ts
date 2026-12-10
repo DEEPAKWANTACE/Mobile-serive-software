@@ -104,7 +104,7 @@ export const THEMES: readonly ThemeDefinition[] = [
   vivid('rgb-magenta-light', 'Fuchsia Pop', 'light', 'Fuchsia magenta on blush white', ['#fff6fc', '#fde4f5', '#ffedf9', '#f6d3ea', '#2e0b23', '#d6009e', '#ffffff']),
 ];
 
-export const DEFAULT_THEME_ID = 'steel-blue';
+export const DEFAULT_THEME_ID = 'pro-terracotta';
 
 export function findTheme(id: string | null | undefined): ThemeDefinition {
   return THEMES.find((theme) => theme.id === id) ?? THEMES.find((theme) => theme.id === DEFAULT_THEME_ID)!;

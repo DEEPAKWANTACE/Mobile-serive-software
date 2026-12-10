@@ -9,14 +9,14 @@
 }
 
 :root {
-  /* Steel Blue is the default; ThemeProvider replaces these values. */
-  --app-bg: #0f1419;
-  --app-bg-2: #171f26;
-  --app-surface: #171f26;
-  --app-surface-2: #1b2632;
-  --app-text: #e2e6e9;
-  --app-signal: #70a6db;
-  --app-signal-ink: #0f1419;
+  /* Terracotta Sand is the default; ThemeProvider replaces these values. */
+  --app-bg: #fbf7f2;
+  --app-bg-2: #f3ebe1;
+  --app-surface: #f6efe6;
+  --app-surface-2: #ece2d5;
+  --app-text: #2b211b;
+  --app-signal: #b4502f;
+  --app-signal-ink: #ffffff;
   --app-line: color-mix(in srgb, var(--app-text) 13%, var(--app-bg));
   --app-line-2: color-mix(in srgb, var(--app-text) 22%, var(--app-bg));
   --app-muted: color-mix(in srgb, var(--app-text) 66%, var(--app-bg));

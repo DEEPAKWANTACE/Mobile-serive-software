@@ -8,6 +8,15 @@
       // Restore the saved palette before React paints to avoid a light/dark flash.
       try {
         const root = document.documentElement;
+        // One-time switch of every browser to the default theme (Terracotta Sand, glass off). People can pick
+        // another theme afterwards; change RESET to switch everyone again.
+        const RESET = '2026-12-10-terracotta';
+        if (localStorage.getItem('mss-theme-reset') !== RESET) {
+          localStorage.setItem('mss-theme', 'pro-terracotta');
+          localStorage.setItem('mss-theme-palette', JSON.stringify({ id: 'pro-terracotta', mode: 'light', colors: ['#fbf7f2', '#f3ebe1', '#f6efe6', '#ece2d5', '#2b211b', '#b4502f', '#ffffff'] }));
+          localStorage.setItem('mss-glass', '0');
+          localStorage.setItem('mss-theme-reset', RESET);
+        }
         const saved = JSON.parse(localStorage.getItem('mss-theme-palette') || 'null');
         const names = ['--app-bg', '--app-bg-2', '--app-surface', '--app-surface-2', '--app-text', '--app-signal', '--app-signal-ink'];
         if (saved && Array.isArray(saved.colors) && saved.colors.length === names.length) {
@@ -16,9 +25,9 @@
           root.dataset.themeMode = saved.mode;
           root.style.colorScheme = saved.mode;
         } else {
-          root.dataset.theme = 'steel-blue';
-          root.dataset.themeMode = 'dark';
-          root.style.colorScheme = 'dark';
+          root.dataset.theme = 'pro-terracotta';
+          root.dataset.themeMode = 'light';
+          root.style.colorScheme = 'light';
         }
         if (localStorage.getItem('mss-glass') === '1') root.dataset.glass = '';
       } catch {}
