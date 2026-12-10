@@ -50,12 +50,11 @@ export function PartsCatalogPage() {
   const canHide = (role === ROLES.BRANCH_MANAGER || role === ROLES.STOREKEEPER) && !!user?.branch?.id;
   const hideable = (row: { isGlobal: boolean }) => canHide && row.isGlobal;
 
-  // Click a name: show only that one. Tick boxes: several brands / models at once.
+  // Clicking a name or its tick box adds / removes it, so several brands / models can be picked; "Clear" resets.
   const [brandIds, setBrandIds] = useState<string[]>([]);
   const [modelIds, setModelIds] = useState<string[]>([]);
   const brandId = brandIds.length === 1 ? brandIds[0]! : '';
   const modelId = modelIds.length === 1 ? modelIds[0]! : '';
-  const pickOnly = (ids: string[], id: string) => (ids.length === 1 && ids[0] === id ? [] : [id]);
   const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const setBrands = (next: string[]) => (setBrandIds(next), setModelIds([]), setModelSearch(''), setPage(1));
   const setModels = (next: string[]) => (setModelIds(next), setPage(1));
@@ -145,6 +144,8 @@ export function PartsCatalogPage() {
           title="Brands"
           search={brandSearch}
           onSearch={setBrandSearch}
+          picked={brandIds.length}
+          onClear={() => setBrands([])}
           onAdd={canEdit ? () => setDialog({ kind: 'brand' }) : undefined}
           loading={brands.isLoading}
           empty="No brands"
@@ -153,7 +154,7 @@ export function PartsCatalogPage() {
             <ListButton
               key={b.id}
               active={brandIds.includes(b.id)}
-              onClick={() => setBrands(pickOnly(brandIds, b.id))}
+              onClick={() => setBrands(toggle(brandIds, b.id))}
               onTick={() => setBrands(toggle(brandIds, b.id))}
               onEdit={canEditRow(b) ? () => setDialog({ kind: 'brand', brand: b }) : undefined}
               hint={`${b.modelCount} model${b.modelCount === 1 ? '' : 's'} (${b.partCount} part${b.partCount === 1 ? '' : 's'})`}
@@ -167,6 +168,8 @@ export function PartsCatalogPage() {
           title={brand ? `${brand.name} models` : brandIds.length ? `Models (${brandIds.length} brands)` : 'Models'}
           search={modelSearch}
           onSearch={setModelSearch}
+          picked={modelIds.length}
+          onClear={() => setModels([])}
           onAdd={brand && canEditRow(brand) ? () => setDialog({ kind: 'model' }) : undefined}
           loading={brandIds.length > 0 && models.isLoading}
           empty={brandIds.length ? 'No models' : 'Pick a brand'}
@@ -175,7 +178,7 @@ export function PartsCatalogPage() {
             <ListButton
               key={m.id}
               active={modelIds.includes(m.id)}
-              onClick={() => setModels(pickOnly(modelIds, m.id))}
+              onClick={() => setModels(toggle(modelIds, m.id))}
               onTick={() => setModels(toggle(modelIds, m.id))}
               onEdit={canEditRow(m) ? () => setDialog({ kind: 'model', model: m }) : undefined}
               hint={`${m.partCount} part${m.partCount === 1 ? '' : 's'}`}
@@ -310,8 +313,11 @@ export function PartsCatalogPage() {
   );
 }
 
-function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
+function Pane({ title, search, onSearch, onAdd, picked = 0, onClear, loading, empty, children }: {
   title: string;
+  /** How many are picked; with `onClear`, shows a "Clear (n)" button. */
+  picked?: number;
+  onClear?: () => void;
   search: string;
   onSearch: (v: string) => void;
   onAdd?: () => void;
@@ -324,11 +330,18 @@ function Pane({ title, search, onSearch, onAdd, loading, empty, children }: {
     <section className="theme-panel flex min-w-0 flex-col rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="truncate font-semibold text-slate-900">{title}</h2>
+        <span className="flex shrink-0 items-center gap-1">
+        {onClear && picked > 0 && (
+          <button type="button" onClick={onClear} title="Untick all" className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-red-600">
+            Clear ({picked})
+          </button>
+        )}
         {onAdd && (
           <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50">
             <Plus className="size-3.5" aria-hidden /> Add
           </button>
         )}
+        </span>
       </div>
       <input value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search" aria-label={`Search ${title}`} className={`${inputClass} mb-2 py-1.5!`} />
       <div className="-mx-1 max-h-[22rem] overflow-y-auto px-1 lg:max-h-[60vh]">
