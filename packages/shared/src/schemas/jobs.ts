@@ -453,6 +453,8 @@ export const jobListQuerySchema = listQuerySchema.extend({
     .optional(),
   /** One branch or several (comma-separated). */
   branchId: queryList(z.uuid()),
+  /** Jobs list views ticked together (comma-separated): a job shows if it is in any of them. */
+  views: queryList(z.enum(['pending', 'engineers', 'ready', 'out', 'balance', 'over15'])),
   /** Filter by engineer(s), comma-separated; "none" = unassigned jobs. Engineers always see only their own jobs. */
   engineerId: queryList(z.union([z.uuid(), z.literal('none')])),
   sort: z.enum(['newest', 'oldest']).default('newest'),

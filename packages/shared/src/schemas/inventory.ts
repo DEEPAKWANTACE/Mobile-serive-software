@@ -63,8 +63,9 @@ export const partUpdateSchema = partBaseSchema.partial().extend({ isActive: z.bo
 export const partListQuerySchema = listQuerySchema.extend({
   branchId: z.uuid().optional(),
   scope: z.enum(['effective', 'branch', 'global']).default('effective'),
-  brandId: z.uuid().optional(),
-  deviceModelId: z.uuid().optional(),
+  /** One brand / model or several (comma-separated). */
+  brandId: queryList(z.uuid()),
+  deviceModelId: queryList(z.uuid()),
   /** true: only the shared parts this branch has hidden; otherwise they are left out. */
   hidden: queryBoolean,
 });

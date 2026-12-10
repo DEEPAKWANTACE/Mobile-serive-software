@@ -501,6 +501,19 @@ export async function list(query: JobListQuery, actor: Actor) {
   const s = query.search;
   const and: Prisma.JobWhereInput[] = [jobScope(actor)];
   if (query.status?.length) and.push({ status: { in: query.status } });
+  if (query.views?.length) {
+    const open: Prisma.JobWhereInput = { status: { notIn: ['DELIVERED', 'CANCELLED'] } };
+    const any: Prisma.JobWhereInput[] = [];
+    for (const v of query.views) {
+      if (v === 'pending') any.push(open);
+      if (v === 'engineers') any.push({ status: { in: ['ASSIGNED', 'IN_REPAIR', 'REPAIRED', 'TESTING'] } });
+      if (v === 'ready') any.push({ status: { in: ['READY_FOR_DELIVERY', 'RWR'] } });
+      if (v === 'out') any.push({ status: 'DELIVERED' });
+      if (v === 'balance') any.push({ id: { in: await jobIdsWithBalanceDue() } });
+      if (v === 'over15') any.push({ AND: [open, { createdAt: { lte: new Date(Date.now() - 15 * 86_400_000) } }] });
+    }
+    and.push({ OR: any });
+  }
   if (query.statuses) and.push({ status: { in: query.statuses } });
   const branchIds = query.branchId ?? [];
   if (branchIds.length) and.push({ OR: [{ branchId: { in: branchIds } }, { currentBranchId: { in: branchIds } }] });

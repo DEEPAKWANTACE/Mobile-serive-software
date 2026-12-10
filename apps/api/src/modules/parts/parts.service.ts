@@ -50,18 +50,17 @@ const hidingBranch = (actor: Actor, query: { branchId?: string; scope?: string }
  * Parts that fit the brand / model asked for, through any of their fits. A model also matches parts that fit its
  * whole brand (a fit with no model).
  */
-export const fitsFilter = (q: { brandId?: string; deviceModelId?: string }): Prisma.PartWhereInput => {
-  if (q.deviceModelId) {
+export const fitsFilter = (q: { brandId?: string[]; deviceModelId?: string[] }): Prisma.PartWhereInput => {
+  // Ticked models win (each model already belongs to one brand); otherwise any part of a ticked brand.
+  if (q.deviceModelId?.length) {
+    const ids = q.deviceModelId;
     return {
       fits: {
-        some: {
-          ...(q.brandId && { brandId: q.brandId }),
-          OR: [{ deviceModelId: q.deviceModelId }, { deviceModelId: null, brand: { models: { some: { id: q.deviceModelId } } } }],
-        },
+        some: { OR: [{ deviceModelId: { in: ids } }, { deviceModelId: null, brand: { models: { some: { id: { in: ids } } } } }] },
       },
     };
   }
-  return q.brandId ? { fits: { some: { brandId: q.brandId } } } : {};
+  return q.brandId?.length ? { fits: { some: { brandId: { in: q.brandId } } } } : {};
 };
 
 /** Leaves out shared parts that `branchId` has hidden, or with `only` lists just those. */

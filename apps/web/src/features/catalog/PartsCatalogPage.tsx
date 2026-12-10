@@ -50,8 +50,15 @@ export function PartsCatalogPage() {
   const canHide = (role === ROLES.BRANCH_MANAGER || role === ROLES.STOREKEEPER) && !!user?.branch?.id;
   const hideable = (row: { isGlobal: boolean }) => canHide && row.isGlobal;
 
-  const [brandId, setBrandId] = useState('');
-  const [modelId, setModelId] = useState('');
+  // Click a name: show only that one. Tick boxes: several brands / models at once.
+  const [brandIds, setBrandIds] = useState<string[]>([]);
+  const [modelIds, setModelIds] = useState<string[]>([]);
+  const brandId = brandIds.length === 1 ? brandIds[0]! : '';
+  const modelId = modelIds.length === 1 ? modelIds[0]! : '';
+  const pickOnly = (ids: string[], id: string) => (ids.length === 1 && ids[0] === id ? [] : [id]);
+  const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const setBrands = (next: string[]) => (setBrandIds(next), setModelIds([]), setModelSearch(''), setPage(1));
+  const setModels = (next: string[]) => (setModelIds(next), setPage(1));
   const [brandSearch, setBrandSearch] = useState('');
   const [modelSearch, setModelSearch] = useState('');
   const [partSearch, setPartSearch] = useState('');
@@ -64,12 +71,12 @@ export function PartsCatalogPage() {
   const scope = { branchId: branchId || undefined };
 
   const brands = useList<BrandDto>('brands', { isActive: true, pageSize: 200, search: brandSearch.trim() || undefined, ...scope });
-  const models = useList<ModelDto>('models', { isActive: true, pageSize: 200, brandId, search: modelSearch.trim() || undefined, ...scope }, { enabled: !!brandId });
+  const models = useList<ModelDto>('models', { isActive: true, pageSize: 200, brandId: brandIds.join(','), search: modelSearch.trim() || undefined, ...scope }, { enabled: brandIds.length > 0 });
   const brand = brands.data?.items.find((b) => b.id === brandId);
   const model = models.data?.items.find((m) => m.id === modelId);
   const term = partSearch.trim();
   const parts = useQuery({
-    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandId, modelId, term, view, page],
+    queryKey: ['parts', 'cco-stock', 'catalogue', branchId, brandIds, modelIds, term, view, page],
     queryFn: () =>
       api.get<Paginated<PartLookupDto>>(`/parts/cco-stock?${toQueryString({
         page,
@@ -77,11 +84,12 @@ export function PartsCatalogPage() {
         isActive: showInactive ? false : undefined,
         hidden: showHidden || undefined,
         branchId: branchId || undefined,
-        brandId: brandId || undefined,
-        deviceModelId: modelId || undefined,
+        brandId: brandIds.join(',') || undefined,
+        deviceModelId: modelIds.join(',') || undefined,
         search: term || undefined,
       })}`),
   });
+  const names = (ids: string[], rows: { id: string; name: string }[] | undefined) => ids.map((id) => rows?.find((r) => r.id === id)?.name).filter(Boolean).join(', ');
   const rateCell = (v: number | null) => (v !== null ? formatCurrency(v) : '—');
 
   const columns: Column<PartLookupDto>[] = [
@@ -144,8 +152,9 @@ export function PartsCatalogPage() {
           {brands.data?.items.map((b) => (
             <ListButton
               key={b.id}
-              active={b.id === brandId}
-              onClick={() => (setBrandId(b.id === brandId ? '' : b.id), setModelId(''), setModelSearch(''), setPage(1))}
+              active={brandIds.includes(b.id)}
+              onClick={() => setBrands(pickOnly(brandIds, b.id))}
+              onTick={() => setBrands(toggle(brandIds, b.id))}
               onEdit={canEditRow(b) ? () => setDialog({ kind: 'brand', brand: b }) : undefined}
               hint={`${b.modelCount} model${b.modelCount === 1 ? '' : 's'} (${b.partCount} part${b.partCount === 1 ? '' : 's'})`}
             >
@@ -155,22 +164,23 @@ export function PartsCatalogPage() {
         </Pane>
 
         <Pane
-          title={brand ? `${brand.name} models` : 'Models'}
+          title={brand ? `${brand.name} models` : brandIds.length ? `Models (${brandIds.length} brands)` : 'Models'}
           search={modelSearch}
           onSearch={setModelSearch}
           onAdd={brand && canEditRow(brand) ? () => setDialog({ kind: 'model' }) : undefined}
-          loading={!!brandId && models.isLoading}
-          empty={brandId ? 'No models' : 'Pick a brand'}
+          loading={brandIds.length > 0 && models.isLoading}
+          empty={brandIds.length ? 'No models' : 'Pick a brand'}
         >
-          {brandId && models.data?.items.map((m) => (
+          {brandIds.length > 0 && models.data?.items.map((m) => (
             <ListButton
               key={m.id}
-              active={m.id === modelId}
-              onClick={() => (setModelId(m.id === modelId ? '' : m.id), setPage(1))}
+              active={modelIds.includes(m.id)}
+              onClick={() => setModels(pickOnly(modelIds, m.id))}
+              onTick={() => setModels(toggle(modelIds, m.id))}
               onEdit={canEditRow(m) ? () => setDialog({ kind: 'model', model: m }) : undefined}
               hint={`${m.partCount} part${m.partCount === 1 ? '' : 's'}`}
             >
-              {m.name}
+              {brandIds.length > 1 ? `${m.brand.name} ${m.name}` : m.name}
             </ListButton>
           ))}
         </Pane>
@@ -178,7 +188,12 @@ export function PartsCatalogPage() {
         <section className="theme-panel min-w-0 rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-slate-900">
-              {model ? `${brand?.name ?? ''} ${model.name} parts` : term ? 'Search results' : brand ? `${brand.name} parts` : 'All parts'}
+              {model ? `${model.brand.name} ${model.name} parts`
+                : modelIds.length ? `Parts of ${names(modelIds, models.data?.items)}`
+                  : term ? 'Search results'
+                    : brand ? `${brand.name} parts`
+                      : brandIds.length ? `Parts of ${names(brandIds, brands.data?.items)}`
+                        : 'All parts'}
               {showInactive && ' (inactive)'}
               {showHidden && ' (deleted from this branch)'}
               {parts.data && <span className="ml-1.5 text-sm font-normal text-slate-500">({parts.data.total})</span>}
@@ -254,7 +269,7 @@ export function PartsCatalogPage() {
             initial={dialog.brand?.name ?? ''}
             label="Brand name"
             extra={{}}
-            onDone={(id) => (setDialog(null), id && !dialog.brand && (setBrandId(id), setModelId('')))}
+            onDone={(id) => (setDialog(null), id && !dialog.brand && setBrands([id]))}
           />
         )}
       </Modal>
@@ -266,7 +281,7 @@ export function PartsCatalogPage() {
             initial={dialog.model?.name ?? ''}
             label="Model name"
             extra={dialog.model ? {} : { brandId }}
-            onDone={(id) => (setDialog(null), id && !dialog.model && setModelId(id))}
+            onDone={(id) => (setDialog(null), id && !dialog.model && setModels([id]))}
           />
         )}
       </Modal>
@@ -389,9 +404,19 @@ function DeletePartButton({ id, name }: { id: string; name: string }) {
   );
 }
 
-function ListButton({ active, onClick, onEdit, hint, children }: { active: boolean; onClick: () => void; onEdit?: () => void; hint?: string; children: ReactNode }) {
+function ListButton({ active, onClick, onTick, onEdit, hint, children }: { active: boolean; onClick: () => void; onTick?: () => void; onEdit?: () => void; hint?: string; children: ReactNode }) {
   return (
     <li className="group flex items-center gap-1">
+      {onTick && (
+        <input
+          type="checkbox"
+          checked={active}
+          onChange={onTick}
+          aria-label="Tick to pick several"
+          title="Tick to pick several"
+          className="size-4 shrink-0 cursor-pointer accent-brand-600"
+        />
+      )}
       <button
         type="button"
         onClick={onClick}

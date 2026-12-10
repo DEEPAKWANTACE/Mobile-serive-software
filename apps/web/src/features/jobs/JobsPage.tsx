@@ -119,8 +119,12 @@ const VIEWS = [
   ['over15', 'More than 15 days'],
 ] as const;
 
+const VIEW_OPTIONS = VIEWS.filter(([v]) => v).map(([value, label]) => ({ value, label }));
+
+/** One view: its own filters (as before). Several: the server shows jobs in any of them. */
 const viewParams = (v: string) =>
-  v === 'pending' ? { open: true }
+  v.includes(',') ? { views: v }
+  : v === 'pending' ? { open: true }
     : v === 'engineers' ? { statuses: 'ASSIGNED,IN_REPAIR,REPAIRED,TESTING' }
       : v === 'ready' ? { statuses: 'READY_FOR_DELIVERY,RWR' }
         : v === 'out' ? { delivered: true }
@@ -343,7 +347,7 @@ export function ShowJobs() {
     setPage(1);
   };
   const chips: { key: string; label: string; remove: () => void }[] = [
-    ...(view ? [{ key: 'view', label: VIEWS.find(([v]) => v === view)?.[1] ?? view, remove: () => reset(setView)('') }] : []),
+    ...(view ? [{ key: 'view', label: view.split(',').map((x) => VIEWS.find(([v]) => v === x)?.[1] ?? x).join(' or '), remove: () => reset(setView)('') }] : []),
     ...(status ? [{ key: 'status', label: `Status: ${status.split(',').map((s) => JOB_STATUS_LABELS[s as keyof typeof JOB_STATUS_LABELS] ?? s).join(', ')}`, remove: () => reset(setStatus)('') }] : []),
     ...(statuses ? [{ key: 'statuses', label: `Status: ${statuses.split(',').map((s) => JOB_STATUS_LABELS[s as keyof typeof JOB_STATUS_LABELS] ?? s).join(', ')}`, remove: () => reset(setStatuses)('') }] : []),
     ...(from || to ? [{ key: 'dates', label: `Date: ${from ? formatDate(from) : 'start'} – ${to ? formatDate(to) : 'today'}`, remove: () => (setFrom(''), setTo(''), setPage(1)) }] : []),
@@ -372,9 +376,7 @@ export function ShowJobs() {
           className="w-72! xl:w-96!"
         />
         {!isEngineer && (
-          <select value={view} onChange={(event) => reset(setView)(event.target.value)} className={`${inputClass} w-44!`} aria-label="Job view">
-            {VIEWS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <FilterMultiSelect value={view} onChange={reset(setView)} placeholder="All" className="w-44" options={VIEW_OPTIONS} />
         )}
         <FilterMultiSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
         <button type="button" onClick={() => setFiltersOpen((open) => !open)} className="relative inline-flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50" aria-expanded={filtersOpen}>
@@ -395,9 +397,7 @@ export function ShowJobs() {
               <SearchInput key={clearCount} onSearch={reset(setSearch)} initialValue={search} placeholder="Search jobs…" className="w-full!" />
             </div>
             {!isEngineer && (
-              <select value={view} onChange={(event) => reset(setView)(event.target.value)} className={`${inputClass} w-full! md:hidden`} aria-label="Job view">
-                {VIEWS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              <FilterMultiSelect value={view} onChange={reset(setView)} placeholder="All" className="w-full md:hidden" options={VIEW_OPTIONS} />
             )}
             <div className="md:hidden">
               <FilterMultiSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
