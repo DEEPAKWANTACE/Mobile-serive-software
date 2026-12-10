@@ -203,8 +203,20 @@ export async function create(data: PartCreateData, actor: Actor) {
     try {
       return await prisma.$transaction(async (tx) => {
         const row = await tx.part.create({ data: { ...fields, code, branchId }, select: partSelect });
+        // A branch part is added to every other branch too (same code, prices, categories and phones), each with
+        // its own stock, which starts empty. Branches that already have this code keep their own part.
+        let copiedTo = 0;
+        if (branchId) {
+          const taken = new Set((await tx.part.findMany({ where: { code, branchId: { not: null } }, select: { branchId: true } })).map((p) => p.branchId));
+          const others = await tx.branch.findMany({ where: { id: { not: branchId } }, select: { id: true } });
+          for (const b of others) {
+            if (taken.has(b.id)) continue;
+            await tx.part.create({ data: { ...fields, code, branchId: b.id }, select: { id: true } });
+            copiedTo++;
+          }
+        }
         await recordAudit(
-          { actorId: actor.sub, action: 'part.created', entityType: 'part', entityId: row.id, metadata: { ...data, code }, ip: actor.ip },
+          { actorId: actor.sub, action: 'part.created', entityType: 'part', entityId: row.id, metadata: { ...data, code, copiedTo }, ip: actor.ip },
           tx,
         );
         return toPartDto(row);

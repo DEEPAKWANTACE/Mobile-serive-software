@@ -89,7 +89,7 @@ async function main() {
       fits: { orderBy: { sortOrder: 'asc' }, select: { brandId: true, deviceModelId: true, sortOrder: true } },
       stocks: { where: { branchId: source.id }, select: { quantity: true } },
       brand: { select: { name: true, branchId: true } },
-      deviceModel: { select: { name: true, branchId: true } },
+      deviceModel: { select: { name: true, brand: { select: { branchId: true } } } },
     },
   });
   const subCount = [...wanted.values()].reduce((n, s) => n + s.size, 0);
@@ -98,7 +98,7 @@ async function main() {
   if (stockTo) console.log(`Stock goes only to ${stockTo.name} (${stockToCode})`);
 
   // A part that points at a brand / model only the source branch has would show an unknown phone elsewhere.
-  const branchOnly = parts.filter((p) => p.brand?.branchId === source.id || p.deviceModel?.branchId === source.id);
+  const branchOnly = parts.filter((p) => p.brand?.branchId === source.id || p.deviceModel?.brand.branchId === source.id);
   if (branchOnly.length) {
     console.log(`WARNING: ${branchOnly.length} parts use a brand/model that belongs only to ${code}: ${branchOnly.map((p) => p.code).join(', ')}`);
     console.log('  Make those brands global first (prisma/promote-branch-brands.ts), or they will show without a phone in other branches.');
