@@ -500,12 +500,16 @@ const listSelect = {
 export async function list(query: JobListQuery, actor: Actor) {
   const s = query.search;
   const and: Prisma.JobWhereInput[] = [jobScope(actor)];
-  if (query.status) and.push({ status: query.status });
+  if (query.status?.length) and.push({ status: { in: query.status } });
   if (query.statuses) and.push({ status: { in: query.statuses } });
-  if (query.branchId) and.push({ OR: [{ branchId: query.branchId }, { currentBranchId: query.branchId }] });
-  if (query.engineerId) and.push({ assignedEngineerId: query.engineerId === 'none' ? null : query.engineerId });
-  // "here"/"owned" use the caller's branch, or the branch a Super Admin is looking at (franchise view).
-  const viewBranch = actor.branchId ?? query.branchId;
+  const branchIds = query.branchId ?? [];
+  if (branchIds.length) and.push({ OR: [{ branchId: { in: branchIds } }, { currentBranchId: { in: branchIds } }] });
+  if (query.engineerId?.length) {
+    const ids = query.engineerId.filter((e) => e !== 'none');
+    and.push({ OR: [...(ids.length ? [{ assignedEngineerId: { in: ids } }] : []), ...(query.engineerId.includes('none') ? [{ assignedEngineerId: null }] : [])] });
+  }
+  // "here"/"owned" use the caller's branch, or the one branch a Super Admin is looking at (franchise view).
+  const viewBranch = actor.branchId ?? (branchIds.length === 1 ? branchIds[0] : undefined);
   if (query.here && viewBranch) and.push({ currentBranchId: viewBranch, location: 'AT_BRANCH' });
   if (query.owned && viewBranch) and.push({ branchId: viewBranch });
   if (query.current && viewBranch) and.push({ currentBranchId: viewBranch });

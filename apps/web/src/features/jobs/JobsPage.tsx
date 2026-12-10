@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, Download, Loader2, Pencil, Plus, Printer, SlidersHorizontal, Table2, Trash2, X } from 'lucide-react';
 import {
@@ -12,7 +12,6 @@ import {
   PAYMENT_MODES,
   ROLES,
   type BranchDto,
-  type EngineerWorkloadDto,
   type JobListColumn,
   type JobListItemDto,
   type Paginated,
@@ -24,7 +23,8 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterSelect, SearchInput } from '@/components/ui/Filters';
+import { FilterMultiSelect, SearchInput } from '@/components/ui/Filters';
+import { useBranchEngineers } from './useBranchEngineers';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/features/auth/auth-context';
 import { api, ApiError } from '@/lib/api-client';
@@ -311,12 +311,10 @@ export function ShowJobs() {
     ? (feed.data && <LoadedCount loaded={feed.items.length} total={feed.total} fetching={feed.isFetching} />)
     : (paged.data && <CompactPager page={paged.data.page} pageSize={paged.data.pageSize} total={paged.data.total} onChange={setPage} />);
   const { items: branches } = useOptions<BranchDto>('branches', {}, { enabled: isSuperAdmin });
-  const engineerBranch = isSuperAdmin ? branchId : user?.branch?.id;
-  const engineers = useQuery({
-    queryKey: ['engineers', engineerBranch],
-    queryFn: () => api.get<EngineerWorkloadDto[]>(`/jobs/engineers?branchId=${engineerBranch}`),
-    enabled: !isEngineer && !!engineerBranch,
-  });
+  // Branch filter is a comma-separated list; bulk actions and the engineer list need to know which branches.
+  const engineerBranches = isSuperAdmin ? branchId.split(',').filter(Boolean) : user?.branch?.id ? [user.branch.id] : [];
+  const engineerBranch = engineerBranches.length === 1 ? engineerBranches[0] : '';
+  const engineers = useBranchEngineers(engineerBranches, (id) => branches.find((b) => b.id === id)?.code, !isEngineer);
 
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [deliveringId, setDeliveringId] = useState<string | null>(null);
@@ -346,11 +344,11 @@ export function ShowJobs() {
   };
   const chips: { key: string; label: string; remove: () => void }[] = [
     ...(view ? [{ key: 'view', label: VIEWS.find(([v]) => v === view)?.[1] ?? view, remove: () => reset(setView)('') }] : []),
-    ...(status ? [{ key: 'status', label: `Status: ${JOB_STATUS_LABELS[status as keyof typeof JOB_STATUS_LABELS] ?? status}`, remove: () => reset(setStatus)('') }] : []),
+    ...(status ? [{ key: 'status', label: `Status: ${status.split(',').map((s) => JOB_STATUS_LABELS[s as keyof typeof JOB_STATUS_LABELS] ?? s).join(', ')}`, remove: () => reset(setStatus)('') }] : []),
     ...(statuses ? [{ key: 'statuses', label: `Status: ${statuses.split(',').map((s) => JOB_STATUS_LABELS[s as keyof typeof JOB_STATUS_LABELS] ?? s).join(', ')}`, remove: () => reset(setStatuses)('') }] : []),
     ...(from || to ? [{ key: 'dates', label: `Date: ${from ? formatDate(from) : 'start'} – ${to ? formatDate(to) : 'today'}`, remove: () => (setFrom(''), setTo(''), setPage(1)) }] : []),
-    ...(engineerId ? [{ key: 'engineer', label: `Engineer: ${engineerId === 'none' ? 'Unassigned' : (engineers.data?.find((e) => e.id === engineerId)?.name ?? 'selected')}`, remove: () => reset(setEngineerId)('') }] : []),
-    ...(branchId ? [{ key: 'branch', label: `Branch: ${branches.find((b) => b.id === branchId)?.code ?? 'selected'}`, remove: () => (setBranchId(''), setEngineerId(''), setPage(1)) }] : []),
+    ...(engineerId ? [{ key: 'engineer', label: `Engineer: ${engineerId.split(',').map((id) => (id === 'none' ? 'Unassigned' : (engineers.engineers.find((e) => e.id === id)?.name ?? 'selected'))).join(', ')}`, remove: () => reset(setEngineerId)('') }] : []),
+    ...(branchId ? [{ key: 'branch', label: `Branch: ${branchId.split(',').map((id) => branches.find((b) => b.id === id)?.code ?? 'selected').join(', ')}`, remove: () => (setBranchId(''), setEngineerId(''), setPage(1)) }] : []),
     ...flags.map((f) => ({ key: f, label: LINK_FLAGS[f], remove: () => (setFlags((list) => list.filter((x) => x !== f)), setPage(1)) })),
   ];
   const activeFilterCount = chips.length + [search, product].filter(Boolean).length;
@@ -378,7 +376,7 @@ export function ShowJobs() {
             {VIEWS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         )}
-        <FilterSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
+        <FilterMultiSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
         <button type="button" onClick={() => setFiltersOpen((open) => !open)} className="relative inline-flex h-9 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50" aria-expanded={filtersOpen}>
           <SlidersHorizontal className="size-4" /> Filters
           {activeFilterCount > 0 && <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] leading-none text-white">{activeFilterCount}</span>}
@@ -402,7 +400,7 @@ export function ShowJobs() {
               </select>
             )}
             <div className="md:hidden">
-              <FilterSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
+              <FilterMultiSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
             </div>
             <SearchInput key={`product-${clearCount}`} onSearch={reset(setProduct)} placeholder="Product (brand / model)" className="w-full! md:w-56!" />
         <label className="flex items-center gap-1.5 text-sm text-slate-600">
@@ -413,16 +411,16 @@ export function ShowJobs() {
         </label>
             <div className="overflow-x-auto pb-1 md:overflow-visible md:pb-0"><QuickDateRange onSelect={(f, t) => (setFrom(f), setTo(t), setPage(1))} label={false} /></div>
         {!isEngineer && (
-          <FilterSelect
+          <FilterMultiSelect
             value={engineerId}
             onChange={reset(setEngineerId)}
-            placeholder={engineerBranch ? 'All engineers' : 'Select branch for engineers'}
-            disabled={!engineerBranch}
-            options={[{ value: 'none', label: 'Unassigned' }, ...(engineers.data ?? []).map((e) => ({ value: e.id, label: e.name }))]}
+            placeholder={engineerBranches.length ? 'All engineers' : 'Select branch for engineers'}
+            disabled={!engineerBranches.length}
+            options={[{ value: 'none', label: 'Unassigned' }, ...engineers.options]}
           />
         )}
         {isSuperAdmin && (
-          <FilterSelect value={branchId} onChange={(v) => (setBranchId(v), setEngineerId(''), setPage(1))} placeholder="All branches" options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))} />
+          <FilterMultiSelect value={branchId} onChange={(v) => (setBranchId(v), setPage(1))} placeholder="All branches" options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))} />
         )}
         {!isEngineer && (
               <Button variant="secondary" className="w-full md:w-auto" onClick={() => void exportCsv()}>

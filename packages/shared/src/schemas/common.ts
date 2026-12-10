@@ -15,6 +15,14 @@ export const queryBoolean = z
   .transform((v) => v === 'true')
   .optional();
 
+/** Filter that takes one value or several, comma-separated ("a,b") → list. An empty value means no filter. */
+export const queryList = <T extends z.ZodType<unknown, string>>(item: T) =>
+  z
+    .string()
+    .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean))
+    .pipe(z.array(item).max(500))
+    .optional();
+
 export const listQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   isActive: queryBoolean,

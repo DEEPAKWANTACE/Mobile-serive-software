@@ -10,7 +10,7 @@ import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -50,7 +50,7 @@ export function CitiesPage() {
       <PageHeader title="Cities" description="Cities within each state" actions={<Button onClick={() => setEditing('new')}>Add city</Button>} />
       <FilterBar>
         <SearchInput onSearch={list.setSearch} placeholder="Search city" />
-        <FilterSelect
+        <FilterMultiSelect
           value={list.filters.stateId}
           onChange={(v) => list.setFilter('stateId', v)}
           placeholder="All states"

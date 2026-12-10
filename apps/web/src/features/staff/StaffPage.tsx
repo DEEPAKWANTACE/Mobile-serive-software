@@ -26,7 +26,7 @@ import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -116,14 +116,14 @@ export function StaffPage() {
       <FilterBar>
         <SearchInput onSearch={list.setSearch} placeholder="Search name, username, phone" />
         {isSuperAdmin && (
-          <FilterSelect
+          <FilterMultiSelect
             value={list.filters.branchId}
             onChange={(v) => list.setFilter('branchId', v)}
             placeholder="All branches"
             options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))}
           />
         )}
-        <FilterSelect
+        <FilterMultiSelect
           value={list.filters.role}
           onChange={(v) => list.setFilter('role', v)}
           placeholder="All roles"

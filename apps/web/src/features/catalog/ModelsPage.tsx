@@ -21,7 +21,7 @@ import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -79,7 +79,7 @@ export function ModelsPage() {
       <FilterBar>
         <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />
         <SearchInput onSearch={list.setSearch} placeholder="Search model or brand" />
-        <FilterSelect
+        <FilterMultiSelect
           value={list.filters.brandId}
           onChange={(v) => list.setFilter('brandId', v)}
           placeholder="All brands"

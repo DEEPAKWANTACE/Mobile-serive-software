@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchema, optionalText } from './common.js';
+import { listQuerySchema, optionalText, queryList } from './common.js';
 
 const name = z.string().trim().min(1, 'Name is required').max(100);
 
@@ -20,7 +20,7 @@ export type BrandDto = { id: string; name: string; isActive: boolean; modelCount
 
 export const modelCreateSchema = z.object({ brandId: z.uuid('Select a brand'), name });
 export const modelUpdateSchema = modelCreateSchema.partial().extend({ isActive: z.boolean().optional() });
-export const modelListQuerySchema = catalogListQuerySchema.extend({ brandId: z.uuid().optional() });
+export const modelListQuerySchema = catalogListQuerySchema.extend({ brandId: queryList(z.uuid()) });
 export type ModelCreateInput = z.input<typeof modelCreateSchema>;
 export type ModelCreateData = z.output<typeof modelCreateSchema>;
 export type ModelUpdateData = z.output<typeof modelUpdateSchema>;
@@ -76,7 +76,7 @@ export const faultCreateSchema = z.object({
   requiresIdProof: z.boolean().default(false),
 });
 export const faultUpdateSchema = faultCreateSchema.partial().extend({ isActive: z.boolean().optional() });
-export const faultListQuerySchema = catalogListQuerySchema.extend({ categoryId: z.uuid().optional() });
+export const faultListQuerySchema = catalogListQuerySchema.extend({ categoryId: queryList(z.uuid()) });
 export type FaultCreateInput = z.input<typeof faultCreateSchema>;
 export type FaultCreateData = z.output<typeof faultCreateSchema>;
 export type FaultUpdateData = z.output<typeof faultUpdateSchema>;

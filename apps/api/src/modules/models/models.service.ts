@@ -15,6 +15,7 @@ import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { assertCatalogRow, catalogWhere, visiblePartsWhere, writeCatalogBranch } from '../../lib/catalog-scope.ts';
+import { anyOf } from '../../lib/query-list.ts';
 
 const select = {
   id: true,
@@ -42,7 +43,7 @@ export async function list(query: ModelListQuery, actor: Actor) {
   const scope = catalogWhere(actor, query);
   const where: Prisma.DeviceModelWhereInput = {
     isActive: query.isActive,
-    brandId: query.brandId,
+    brandId: anyOf(query.brandId),
     brand: scope,
     ...(query.search && { OR: [{ name: contains(query.search) }, { brand: { name: contains(query.search), ...scope } }] }),
   };

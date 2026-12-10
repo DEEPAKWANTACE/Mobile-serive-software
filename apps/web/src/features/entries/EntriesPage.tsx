@@ -21,7 +21,8 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, FilterSelect, SearchInput } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput } from '@/components/ui/Filters';
+import { useBranchEngineers } from '@/features/jobs/useBranchEngineers';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/features/auth/auth-context';
@@ -98,8 +99,8 @@ function ShowEntries() {
   const params = { page, pageSize: 25, sort: 'newest', search, from, to, status, engineerId, branchId };
   const { data, isLoading } = useList<JobListItemDto>('jobs', params);
   const { items: branches } = useOptions<BranchDto>('branches', {}, { enabled: isSuperAdmin });
-  const engineerBranch = isSuperAdmin ? branchId : user?.branch?.id;
-  const engineers = useEngineers(engineerBranch);
+  const engineerBranches = isSuperAdmin ? branchId.split(',').filter(Boolean) : user?.branch?.id ? [user.branch.id] : [];
+  const engineers = useBranchEngineers(engineerBranches, (id) => branches.find((b) => b.id === id)?.code);
 
   const nowrap = (v: React.ReactNode) => <span className="whitespace-nowrap">{v ?? '—'}</span>;
   const columns: Column<JobListItemDto>[] = [
@@ -149,16 +150,16 @@ function ShowEntries() {
           To <input type="date" value={to} min={from || undefined} onChange={(e) => reset(setTo)(e.target.value)} className={`${inputClass} w-38!`} />
         </label>
         <QuickDateRange onSelect={(f, t) => (setFrom(f), setTo(t), setPage(1))} label={false} />
-        <FilterSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
-        <FilterSelect
+        <FilterMultiSelect value={status} onChange={reset(setStatus)} placeholder="All statuses" options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))} />
+        <FilterMultiSelect
           value={engineerId}
           onChange={reset(setEngineerId)}
-          placeholder={engineerBranch ? 'All engineers' : 'Select branch for engineers'}
-          disabled={!engineerBranch}
-          options={[{ value: 'none', label: 'Unassigned' }, ...(engineers.data ?? []).map((e) => ({ value: e.id, label: e.name }))]}
+          placeholder={engineerBranches.length ? 'All engineers' : 'Select branch for engineers'}
+          disabled={!engineerBranches.length}
+          options={[{ value: 'none', label: 'Unassigned' }, ...engineers.options]}
         />
         {isSuperAdmin && (
-          <FilterSelect value={branchId} onChange={(v) => (setBranchId(v), setEngineerId(''), setPage(1))} placeholder="All branches" options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))} />
+          <FilterMultiSelect value={branchId} onChange={(v) => (setBranchId(v), setPage(1))} placeholder="All branches" options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))} />
         )}
         <Button variant="secondary" onClick={() => void exportCsv()}>
           <Download className="size-4" /> Excel

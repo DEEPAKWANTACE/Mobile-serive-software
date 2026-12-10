@@ -19,7 +19,7 @@ import { IconAction } from '@/components/ui/IconAction';
 import { activeActions, BulkBar } from '@/components/ui/BulkBar';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
-import { FilterBar, FilterSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput, StatusFilter } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -79,20 +79,20 @@ export function BranchesPage() {
       />
       <FilterBar>
         <SearchInput onSearch={list.setSearch} placeholder="Search name or code" />
-        <FilterSelect
+        <FilterMultiSelect
           value={list.filters.stateId}
           onChange={(v) => list.setFilter('stateId', v, { cityId: '' })}
           placeholder="All states"
           options={states.map((s) => ({ value: s.id, label: s.name }))}
         />
-        <FilterSelect
+        <FilterMultiSelect
           value={list.filters.cityId}
           onChange={(v) => list.setFilter('cityId', v)}
           placeholder={list.filters.stateId ? 'All cities' : 'Select state first'}
           disabled={!list.filters.stateId}
           options={cities.map((c) => ({ value: c.id, label: c.name }))}
         />
-        <FilterSelect value={list.filters.type} onChange={(v) => list.setFilter('type', v)} placeholder="All types" options={typeOptions} />
+        <FilterMultiSelect value={list.filters.type} onChange={(v) => list.setFilter('type', v)} placeholder="All types" options={typeOptions} />
         <StatusFilter value={list.status} onChange={list.setStatus} />
       </FilterBar>
       <BulkBar selected={selected} onSelectedChange={setSelected} noun="branch" actions={activeActions('branches')} />

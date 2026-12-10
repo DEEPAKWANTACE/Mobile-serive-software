@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Copy, Download, FileText, MessageSquare, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -19,6 +19,7 @@ import { Card } from '@/components/ui/Card';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Field, inputClass } from '@/components/ui/Field';
+import { FilterMultiSelect } from '@/components/ui/Filters';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { useAuth } from '@/features/auth/auth-context';
@@ -38,6 +39,7 @@ const PAYMENT_LABELS: Record<EngineerReportRowDto['paymentStatus'], { label: str
   REFUND_DUE: { label: 'Refund due', cls: 'bg-purple-50 text-purple-700' },
 };
 
+/** engineerId, status and branchId are comma-separated lists ("" = all). */
 type Filters = { jobNumber: string; from: string; to: string; engineerId: string; status: string; branchId: string };
 
 /** Export fields: Excel gets all of them, the PDF only the chosen ones. */
@@ -84,7 +86,8 @@ export function EngineerReportPage() {
   const [draft, setDraft] = useState<Filters>(initialFilters);
   const [applied, setApplied] = useState<Filters>(initialFilters);
   const [page, setPage] = useState(1);
-  const set = (k: keyof Filters) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [k]: e.target.value, ...(k === 'branchId' && { engineerId: '' }) }));
+  const set = (k: keyof Filters) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [k]: e.target.value }));
+  const setList = (k: 'engineerId' | 'status' | 'branchId') => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
 
   const params = { ...applied, page, pageSize: 50 };
   const report = useQuery({
@@ -93,12 +96,19 @@ export function EngineerReportPage() {
     placeholderData: (prev) => prev,
   });
   const { items: branches } = useOptions<BranchDto>('branches', {}, { enabled: isSuperAdmin });
-  const engineerBranch = isSuperAdmin ? draft.branchId : user?.branch?.id;
-  const engineers = useQuery({
-    queryKey: ['engineers', engineerBranch],
-    queryFn: () => api.get<EngineerWorkloadDto[]>(`/jobs/engineers?branchId=${engineerBranch}`),
-    enabled: !!engineerBranch,
+  // Engineers of every ticked branch (branch staff: their own branch).
+  const engineerBranches = isSuperAdmin ? draft.branchId.split(',').filter(Boolean) : user?.branch?.id ? [user.branch.id] : [];
+  const engineerBranch = engineerBranches.length === 1 ? engineerBranches[0] : undefined;
+  const engineerLists = useQueries({
+    queries: engineerBranches.map((b) => ({
+      queryKey: ['engineers', b],
+      queryFn: () => api.get<EngineerWorkloadDto[]>(`/jobs/engineers?branchId=${b}`),
+    })),
   });
+  const branchCode = (id: string) => branches.find((b) => b.id === id)?.code;
+  const engineerOptions = engineerLists.flatMap((q, i) =>
+    (q.data ?? []).map((e) => ({ value: e.id, label: engineerBranches.length > 1 ? `${e.name} (${branchCode(engineerBranches[i]!) ?? ''})` : e.name })),
+  );
 
   // Engineer-wise pending is "open right now", so it needs no date period.
   const summary = useQuery({
@@ -282,23 +292,37 @@ export function EngineerReportPage() {
         </Field>
         {isSuperAdmin && (
           <Field label="Branch" className="lg:w-44">
-            <select value={draft.branchId} onChange={set('branchId')} className={inputClass}>
-              <option value="">All branches</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}
-            </select>
+            <FilterMultiSelect
+              value={draft.branchId}
+              onChange={(v) => {
+                setList('branchId')(v);
+                // Keep only engineers of the branches still ticked (their lists refetch; unknown ids drop on the next pick).
+                if (!v) setList('engineerId')('');
+              }}
+              placeholder="All branches"
+              className="w-full"
+              options={branches.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }))}
+            />
           </Field>
         )}
         <Field label="Engineer" className="lg:w-44">
-          <select value={draft.engineerId} onChange={set('engineerId')} disabled={!engineerBranch} className={inputClass}>
-            <option value="">{engineerBranch ? 'All engineers' : 'Select branch first'}</option>
-            {(engineers.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-          </select>
+          <FilterMultiSelect
+            value={draft.engineerId}
+            onChange={setList('engineerId')}
+            disabled={!engineerBranches.length}
+            placeholder={engineerBranches.length ? 'All engineers' : 'Select branch first'}
+            className="w-full"
+            options={engineerOptions}
+          />
         </Field>
         <Field label="Status" className="lg:w-44">
-          <select value={draft.status} onChange={set('status')} className={inputClass}>
-            <option value="">All statuses</option>
-            {JOB_STATUS_FILTER_OPTIONS.map((s) => <option key={s} value={s}>{JOB_STATUS_LABELS[s]}</option>)}
-          </select>
+          <FilterMultiSelect
+            value={draft.status}
+            onChange={setList('status')}
+            placeholder="All statuses"
+            className="w-full"
+            options={JOB_STATUS_FILTER_OPTIONS.map((s) => ({ value: s, label: JOB_STATUS_LABELS[s] }))}
+          />
         </Field>
         <div className="flex items-end gap-2">
           <Button type="submit"><Search className="size-4" /> Search</Button>

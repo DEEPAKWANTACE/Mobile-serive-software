@@ -34,6 +34,7 @@ import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
 import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
+import { anyOf } from '../../lib/query-list.ts';
 
 /** Branch the store action applies to: own branch for branch staff; Super Admin must say which. */
 function storeBranch(actor: Actor, requested?: string | null) {
@@ -178,7 +179,7 @@ export async function movements(query: MovementListQuery, actor: Actor) {
   const where: Prisma.StockMovementWhereInput = {
     branchId,
     partId: query.partId,
-    type: query.type,
+    type: anyOf(query.type),
     ...(query.search && { part: { OR: [{ code: contains(query.search) }, { name: contains(query.search) }] } }),
   };
   const [rows, total] = await prisma.$transaction([

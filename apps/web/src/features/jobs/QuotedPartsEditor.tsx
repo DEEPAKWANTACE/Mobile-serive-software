@@ -2,7 +2,7 @@ import { useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import type { Paginated, PartLookupDto } from '@msm/shared';
-import { Combobox } from '@/components/ui/Combobox';
+import { MultiSelect } from '@/components/ui/MultiSelect';
 import { inputClass } from '@/components/ui/Field';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
@@ -167,27 +167,29 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
   });
   const rows = parts.data?.items ?? [];
 
-  const add = (id: string) => {
-    const p = rows.find((r) => r.id === id);
-    if (!p) return;
-    setSearch('');
-    if (value.some((v) => v.partId === p.id)) {
-      return onChange(value.map((v) => (v.partId === p.id ? { ...v, quantity: Math.min(20, v.quantity + 1) } : v)));
-    }
-    onChange([...value, { partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock }]);
+  // Ticking adds the part (qty 1); unticking takes it off. Parts ticked under another search stay ticked.
+  const pickIds = (ids: string[]) => {
+    const keep = value.filter((v) => ids.includes(v.partId));
+    const added = ids
+      .filter((id) => !value.some((v) => v.partId === id))
+      .map((id) => rows.find((r) => r.id === id))
+      .filter((p): p is PartLookupDto => !!p)
+      .map((p) => ({ partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock }));
+    onChange([...keep, ...added]);
   };
   const setQty = (partId: string, quantity: number) =>
     onChange(quantity < 1 ? value.filter((v) => v.partId !== partId) : value.map((v) => (v.partId === partId ? { ...v, quantity: Math.min(20, quantity) } : v)));
+  const total = quotedTotal(value);
 
   return (
     <div className="space-y-2">
-      <Combobox
-        value=""
-        onChange={add}
+      <MultiSelect
+        value={value.map((v) => v.partId)}
+        onChange={pickIds}
         onSearchChange={setSearch}
         inputRef={inputRef}
-        advanceOnEnter={false}
-        placeholder={modelId ? 'Pick a part of this model, or type code / name' : 'Type a part code or name'}
+        placeholder={modelId ? 'Tick parts of this model, or type code / name' : 'Type a part code or name'}
+        summary={(n) => `${n} part${n === 1 ? '' : 's'} · ${formatCurrency(total)}`}
         emptyText={parts.isLoading ? 'Loading parts…' : !modelId && !term ? 'Type a part code or name' : 'No part found'}
         options={rows.map((p) => ({
           value: p.id,
@@ -195,6 +197,14 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
           badge: <StockBadge qty={p.stock} reorderLevel={p.reorderLevel} />,
           hint: formatCurrency(p.sellingPrice),
         }))}
+        footer={
+          value.length > 0 ? (
+            <div className="flex items-center justify-between font-semibold">
+              <span>{value.length} part{value.length === 1 ? '' : 's'} ticked</span>
+              <span className="tabular-nums">Total {formatCurrency(total)}</span>
+            </div>
+          ) : null
+        }
       />
       {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
     </div>

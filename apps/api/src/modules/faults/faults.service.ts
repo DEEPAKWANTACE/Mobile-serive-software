@@ -5,6 +5,7 @@ import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { assertCatalogRow, catalogWhere, writeCatalogBranch } from '../../lib/catalog-scope.ts';
+import { anyOf } from '../../lib/query-list.ts';
 
 const select = {
   id: true,
@@ -22,7 +23,7 @@ export async function list(query: FaultListQuery, actor: Actor) {
   const where: Prisma.FaultWhereInput = {
     ...catalogWhere(actor, query),
     isActive: query.isActive,
-    categoryId: query.categoryId,
+    categoryId: anyOf(query.categoryId),
     ...(query.search && { name: contains(query.search) }),
   };
   const [rows, total] = await prisma.$transaction([

@@ -6,6 +6,7 @@ import type { Actor } from '../../lib/request-context.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { anyOf } from '../../lib/query-list.ts';
 
 const select = {
   id: true,
@@ -26,9 +27,9 @@ const toDto = ({ _count, ...b }: Row): BranchDto => ({ ...b, userCount: _count.u
 export async function list(query: BranchListQuery) {
   const where: Prisma.BranchWhereInput = {
     isActive: query.isActive,
-    type: query.type,
-    cityId: query.cityId,
-    ...(query.stateId && { city: { stateId: query.stateId } }),
+    type: anyOf(query.type),
+    cityId: anyOf(query.cityId),
+    ...(query.stateId?.length && { city: { stateId: { in: query.stateId } } }),
     ...(query.search && { OR: [{ name: contains(query.search) }, { code: contains(query.search) }] }),
   };
   const [rows, total] = await prisma.$transaction([

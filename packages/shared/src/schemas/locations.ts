@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchema, optionalText } from './common.js';
+import { listQuerySchema, optionalText, queryList } from './common.js';
 
 export const BRANCH_TYPES = ['SERVICE_CENTER', 'MAIN_OFFICE', 'CENTRAL_STORE'] as const;
 export type BranchType = (typeof BRANCH_TYPES)[number];
@@ -40,7 +40,7 @@ export const cityCreateSchema = z.object({
   name,
 });
 export const cityUpdateSchema = cityCreateSchema.partial().extend({ isActive: z.boolean().optional() });
-export const cityListQuerySchema = listQuerySchema.extend({ stateId: z.uuid().optional() });
+export const cityListQuerySchema = listQuerySchema.extend({ stateId: queryList(z.uuid()) });
 export type CityCreateInput = z.input<typeof cityCreateSchema>;
 export type CityUpdateInput = z.input<typeof cityUpdateSchema>;
 
@@ -68,9 +68,9 @@ export const branchCreateSchema = z.object({
 });
 export const branchUpdateSchema = branchCreateSchema.partial().extend({ isActive: z.boolean().optional() });
 export const branchListQuerySchema = listQuerySchema.extend({
-  stateId: z.uuid().optional(),
-  cityId: z.uuid().optional(),
-  type: z.enum(BRANCH_TYPES).optional(),
+  stateId: queryList(z.uuid()),
+  cityId: queryList(z.uuid()),
+  type: queryList(z.enum(BRANCH_TYPES)),
 });
 export type BranchCreateInput = z.input<typeof branchCreateSchema>;
 export type BranchUpdateInput = z.input<typeof branchUpdateSchema>;

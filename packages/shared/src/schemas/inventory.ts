@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { priceAmount } from './catalog.js';
-import { listQuerySchema, optionalText, queryBoolean } from './common.js';
+import { listQuerySchema, optionalText, queryBoolean, queryList } from './common.js';
 
 /** Roles that run a branch store (receive, adjust, issue parts). */
 export const STORE_ROLES: readonly Role[] = [ROLES.STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER];
@@ -170,7 +170,7 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
 export const movementListQuerySchema = listQuerySchema.extend({
   branchId: z.uuid().optional(),
   partId: z.uuid().optional(),
-  type: z.enum(STOCK_MOVEMENT_TYPES).optional(),
+  type: queryList(z.enum(STOCK_MOVEMENT_TYPES)),
 });
 export type MovementListQuery = z.output<typeof movementListQuerySchema>;
 

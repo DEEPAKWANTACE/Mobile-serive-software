@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchema, optionalText } from './common.js';
+import { listQuerySchema, optionalText, queryList } from './common.js';
 import type { JobPartDto } from './inventory.js';
 import { ROLES, type Role } from '../roles.js';
 
@@ -443,16 +443,18 @@ export type JobCreateInput = z.input<typeof jobCreateSchema>;
 export type JobCreateData = z.output<typeof jobCreateSchema>;
 
 export const jobListQuerySchema = listQuerySchema.extend({
-  status: z.enum(JOB_STATUSES).optional(),
+  /** One status or several (comma-separated). */
+  status: queryList(z.enum(JOB_STATUSES)),
   /** Filter by one of several statuses (comma-separated in the query string). */
   statuses: z
     .string()
     .transform((value) => value.split(',').filter(Boolean))
     .pipe(z.array(z.enum(JOB_STATUSES)).min(1))
     .optional(),
-  branchId: z.uuid().optional(),
-  /** Filter by engineer; "none" = unassigned jobs. Engineers always see only their own jobs. */
-  engineerId: z.union([z.uuid(), z.literal('none')]).optional(),
+  /** One branch or several (comma-separated). */
+  branchId: queryList(z.uuid()),
+  /** Filter by engineer(s), comma-separated; "none" = unassigned jobs. Engineers always see only their own jobs. */
+  engineerId: queryList(z.union([z.uuid(), z.literal('none')])),
   sort: z.enum(['newest', 'oldest']).default('newest'),
   /** true = only phones physically at my branch (excludes my jobs that are at L4). */
   here: z

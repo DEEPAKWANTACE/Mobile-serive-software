@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ROLE_VALUES, ROLES, type Role } from '../roles.js';
-import { listQuerySchema, optionalText } from './common.js';
+import { listQuerySchema, optionalText, queryList } from './common.js';
 import { isValidAadhaar } from './aadhaar.js';
 
 const password = z.string().min(8, 'Password must be at least 8 characters').max(128);
@@ -38,8 +38,8 @@ export const userUpdateSchema = z.object({ ...userFields, isActive: z.boolean() 
 export const resetPasswordSchema = z.object({ password });
 
 export const userListQuerySchema = listQuerySchema.extend({
-  branchId: z.uuid().optional(),
-  role: z.enum(ROLE_VALUES).optional(),
+  branchId: queryList(z.uuid()),
+  role: queryList(z.enum(ROLE_VALUES)),
 });
 
 export type UserCreateInput = z.input<typeof userCreateSchema>;

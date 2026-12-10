@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { STOCK_MOVEMENT_LABELS, STOCK_MOVEMENT_TYPES, type Paginated, type StockMovementDto } from '@msm/shared';
 import { DataTable, type Column } from '@/components/ui/DataTable';
-import { FilterBar, FilterSelect, SearchInput } from '@/components/ui/Filters';
+import { FilterBar, FilterMultiSelect, SearchInput } from '@/components/ui/Filters';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { api } from '@/lib/api-client';
@@ -69,7 +69,7 @@ export function StockLedgerPage() {
       <FilterBar>
         {picker}
         <SearchInput onSearch={(v) => (setSearch(v), setPage(1))} placeholder="Search part code or name" />
-        <FilterSelect
+        <FilterMultiSelect
           value={type}
           onChange={(v) => (setType(v), setPage(1))}
           placeholder="All types"

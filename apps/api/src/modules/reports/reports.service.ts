@@ -210,6 +210,12 @@ function reportBranch(actor: Actor, requested?: string) {
   return actor.branchId ?? requested;
 }
 
+/** Report branches: branch staff only their own; Super Admin the chosen ones (none = all). */
+function reportBranches(actor: Actor, requested?: string[]) {
+  if (!REPORT_ROLES.includes(actor.role)) throw HttpError.forbidden();
+  return actor.branchId ? [actor.branchId] : (requested ?? []);
+}
+
 function paymentStatus(total: number, paid: number): EngineerReportRowDto['paymentStatus'] {
   if (paid > total) return 'REFUND_DUE';
   if (total <= 0) return 'NO_CHARGE';
@@ -218,14 +224,14 @@ function paymentStatus(total: number, paid: number): EngineerReportRowDto['payme
 }
 
 export async function engineerReport(query: EngineerReportQuery, actor: Actor) {
-  const branchId = reportBranch(actor, query.branchId);
+  const branchIds = reportBranches(actor, query.branchId);
   const and: Prisma.JobWhereInput[] = [];
-  if (branchId) and.push({ OR: [{ branchId }, { currentBranchId: branchId }] });
+  if (branchIds.length) and.push({ OR: [{ branchId: { in: branchIds } }, { currentBranchId: { in: branchIds } }] });
   if (query.jobNumber) and.push({ jobNumber: { contains: query.jobNumber, mode: 'insensitive' } });
   if (query.from || query.to) and.push({ createdAt: businessRange(query.from ?? '2000-01-01', query.to ?? businessToday()) });
-  if (query.status) and.push({ status: query.status as JobStatus });
+  if (query.status?.length) and.push({ status: { in: query.status as JobStatus[] } });
   // An engineer "worked on" a job if it is assigned to them now or was at any time (transfers included).
-  if (query.engineerId) and.push({ OR: [{ assignedEngineerId: query.engineerId }, { assignments: { some: { engineerId: query.engineerId } } }] });
+  if (query.engineerId?.length) and.push({ OR: [{ assignedEngineerId: { in: query.engineerId } }, { assignments: { some: { engineerId: { in: query.engineerId } } } }] });
   const where: Prisma.JobWhereInput = { AND: and };
 
   const [rows, total] = await prisma.$transaction([

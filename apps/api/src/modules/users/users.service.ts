@@ -19,6 +19,7 @@ import { storage } from '../../lib/storage.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { anyOf } from '../../lib/query-list.ts';
 
 const select = {
   id: true,
@@ -87,8 +88,8 @@ async function revokeSessions(tx: Prisma.TransactionClient, userId: string) {
 export async function list(query: UserListQuery, actor: Actor) {
   const where: Prisma.UserWhereInput = {
     isActive: query.isActive,
-    role: query.role,
-    branchId: query.branchId,
+    role: anyOf(query.role),
+    branchId: anyOf(query.branchId),
     ...branchScope(actor), // overrides branchId filter for non-global roles
     ...(query.search && {
       OR: [{ name: contains(query.search) }, { username: contains(query.search) }, { phone: contains(query.search) }],

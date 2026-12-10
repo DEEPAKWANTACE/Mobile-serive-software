@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
+import { queryList } from './common.js';
 import { PAYMENT_MODES, type PaymentMode } from './jobs.js';
 
 export const REPORT_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS];
@@ -101,9 +102,9 @@ export const engineerReportQuerySchema = z.object({
   jobNumber: z.string().trim().max(40).optional(),
   from: businessDate.optional(),
   to: businessDate.optional(),
-  engineerId: z.uuid().optional(),
-  status: z.string().max(40).optional(),
-  branchId: z.uuid().optional(),
+  engineerId: queryList(z.uuid()),
+  status: queryList(z.string().max(40)),
+  branchId: queryList(z.uuid()),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(500).default(50),
 });
