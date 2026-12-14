@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
+import { businessDate } from './accounts.js';
 import { priceAmount } from './catalog.js';
 import { listQuerySchema, optionalText, queryBoolean, queryList, type Paginated } from './common.js';
 
@@ -224,8 +225,19 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
   TRANSFER_IN: 'Received from branch',
 };
 
-export const movementListQuerySchema = listQuerySchema.extend({
+/** Search, part and date filters shared by the Stock Ledger and Stock Transfers pages. */
+const stockLogQuerySchema = listQuerySchema.omit({ isActive: true }).extend({
   branchId: z.uuid().optional(),
+  brandId: queryList(z.uuid()),
+  deviceModelId: queryList(z.uuid()),
+  links: linkListQuery,
+  /** Business dates (YYYY-MM-DD), both included. */
+  from: businessDate.optional(),
+  to: businessDate.optional(),
+});
+export type StockLogQuery = z.output<typeof stockLogQuerySchema>;
+
+export const movementListQuerySchema = stockLogQuerySchema.extend({
   partId: z.uuid().optional(),
   type: queryList(z.enum(STOCK_MOVEMENT_TYPES)),
 });
@@ -240,9 +252,15 @@ export type StockMovementDto = {
   reference: string | null;
   note: string | null;
   createdAt: string;
-  part: { id: string; code: string; name: string };
+  part: { id: string; code: string; name: string; color: string | null; brand: string | null; model: string | null };
   job: { id: string; jobNumber: string } | null;
   createdBy: { id: string; name: string };
+};
+/** One page of the ledger, with how many entries each type has and the pieces in / out under the same filters. */
+export type StockLedgerDto = Paginated<StockMovementDto> & {
+  counts: Partial<Record<StockMovementType | 'all', number>>;
+  piecesIn: number;
+  piecesOut: number;
 };
 
 // ─── Job parts (engineer requests, store issues) ────────────────────────────
@@ -332,10 +350,13 @@ export const stockTransferReceiveSchema = z.object({
 });
 export type StockTransferReceiveData = z.output<typeof stockTransferReceiveSchema>;
 
-export const stockTransferListQuerySchema = z.object({
-  view: z.enum(['incoming', 'outgoing', 'all']).default('incoming'),
-  branchId: z.uuid().optional(),
-});
+/**
+ * Tabs of the Stock Transfers page, seen from one branch: `receive` on the way here, `answer` asked from us or waiting
+ * for us to send, `sent` on the way to others, `asked` our own requests, `short` arrived with pieces missing.
+ */
+export const STOCK_TRANSFER_VIEWS = ['receive', 'answer', 'sent', 'asked', 'short', 'all'] as const;
+export type StockTransferView = (typeof STOCK_TRANSFER_VIEWS)[number];
+export const stockTransferListQuerySchema = stockLogQuerySchema.extend({ view: z.enum(STOCK_TRANSFER_VIEWS).default('receive') });
 export type StockTransferListQuery = z.output<typeof stockTransferListQuerySchema>;
 
 export type StockTransferDto = {
@@ -360,6 +381,8 @@ export type StockTransferDto = {
   shortageResolved: boolean;
   shortageNote: string | null;
 };
+
+export type StockTransferListDto = Paginated<StockTransferDto> & { counts: Record<StockTransferView, number> };
 
 // ─── Branch-to-Branch Stock Transfer Requests ───────────────────────────────
 

@@ -1,4 +1,4 @@
-import { linkKey, parseLink, ROLES, type PartCatalogueDto, type PartCatalogueQuery, type PartCatalogueView, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData, roundMoney, type StockListDto } from '@msm/shared';
+import { linkKey, parseLink, ROLES, type PartCatalogueDto, type PartCatalogueQuery, type PartCatalogueView, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData, roundMoney, type StockListDto, type StockLogQuery } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -355,6 +355,36 @@ export async function ccoCatalogStock(query: PartListQuery, actor: Actor) {
 const byText = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 const sameName = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
 
+/** Every word must match somewhere, so "y20 battery" finds batteries that fit a Y20. */
+const searchFilter = (search?: string): Prisma.PartWhereInput[] =>
+  (search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? []).map((w) => ({
+    OR: [
+      { code: contains(w) },
+      { name: contains(w) },
+      { color: contains(w) },
+      { category: contains(w) },
+      { subcategory: contains(w) },
+      { fits: { some: { OR: [{ brand: { name: contains(w) } }, { deviceModel: { name: contains(w) } }] } } },
+    ],
+  }));
+
+/** Is a part with these categories under one of the ticked ones? A category alone takes in all its subcategories. */
+function underLinks(categories: string[], ticked?: string[]) {
+  if (!ticked?.length) return true;
+  const wanted = ticked.map(parseLink);
+  return categories.map(parseLink).some((l) => wanted.some((w) => sameName(w.category, l.category) && (!w.subcategory || sameName(w.subcategory, l.subcategory))));
+}
+
+/** The search, brand, model and category filters of a list of stock entries, as a filter on their part. */
+export async function partFilterOf(query: StockLogQuery): Promise<Prisma.PartWhereInput | undefined> {
+  const filters = [...searchFilter(query.search), ...(query.brandId?.length || query.deviceModelId?.length ? [fitsFilter(query)] : [])];
+  if (query.links?.length) {
+    const listed = await prisma.part.findMany({ where: { categories: { isEmpty: false } }, select: { id: true, categories: true } });
+    filters.push({ id: { in: listed.filter((p) => underLinks(p.categories, query.links)).map((p) => p.id) } });
+  }
+  return filters.length ? { AND: filters } : undefined;
+}
+
 /**
  * Parts Catalogue page: search, filters, status tabs with their counts, and sorting (also by the branch's stock, which
  * SQL cannot compare with each part's alert level here). All matching parts are read slim, then one page in full.
@@ -386,24 +416,13 @@ async function listParts(
   query: PartCatalogueQuery,
   { branchId, scope, manages, hides, stockPage }: { branchId: string | null; scope: Prisma.PartWhereInput; manages: boolean; hides: boolean; stockPage?: boolean },
 ): Promise<StockListDto> {
-  // Every word must match somewhere, so "y20 battery" finds batteries that fit a Y20.
-  const words = query.search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
   const where: Prisma.PartWhereInput = {
     AND: [
       scope,
       fitsFilter(query),
       ...(manages ? [] : [{ isActive: true }]),
       { sellingPrice: { gte: query.minPrice, lte: query.maxPrice } },
-      ...words.map((w): Prisma.PartWhereInput => ({
-        OR: [
-          { code: contains(w) },
-          { name: contains(w) },
-          { color: contains(w) },
-          { category: contains(w) },
-          { subcategory: contains(w) },
-          { fits: { some: { OR: [{ brand: { name: contains(w) } }, { deviceModel: { name: contains(w) } }] } } },
-        ],
-      })),
+      ...searchFilter(query.search),
     ],
   };
   const [slim, stocks, hiddenRows] = await Promise.all([
@@ -416,9 +435,8 @@ async function listParts(
   ]);
   const stockOf = new Map(stocks.map((s) => [s.partId, s.quantity]));
   const hidden = new Set(hiddenRows.map((h) => h.partId));
-  const wanted = query.links?.map(parseLink) ?? [];
   const rows = slim
-    .filter((p) => !wanted.length || p.categories.map(parseLink).some((l) => wanted.some((w) => sameName(w.category, l.category) && (!w.subcategory || sameName(w.subcategory, l.subcategory)))))
+    .filter((p) => underLinks(p.categories, query.links))
     .map((p) => ({ ...p, price: p.sellingPrice.toNumber(), stock: stockOf.get(p.id) ?? 0, hidden: hidden.has(p.id) }))
     // Pieces the branch still holds count as stock even if it deleted the part from its lists.
     .map((p) => ({ ...p, listed: p.isActive && (!p.hidden || (!!stockPage && p.stock !== 0)) }));

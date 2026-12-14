@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
 import { inputClass } from '@/components/ui/Field';
+import { quickRanges } from '@/components/ui/QuickDateRange';
 import { joinList, MultiSelect, splitList } from '@/components/ui/MultiSelect';
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions } from '@/lib/crud';
@@ -26,9 +27,9 @@ import { FilterField, RateRange, SearchBox } from './filters';
 
 export const PAGE_SIZE = 50;
 export const num = (n: number) => n.toLocaleString('en-IN');
-export const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n: number, word: string) => `${num(n)} ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 
-const NO_FILTERS = { q: '', brand: '', model: '', cat: '', min: '', max: '' };
+const NO_FILTERS = { q: '', brand: '', model: '', cat: '', min: '', max: '', from: '', to: '', partId: '', part: '' };
 const SORT_LABELS: Record<PartCatalogueSort, string> = {
   name: 'Name A–Z',
   code: 'Code',
@@ -39,13 +40,20 @@ const SORT_LABELS: Record<PartCatalogueSort, string> = {
   'price-desc': 'Rate: high to low',
 };
 
+/** "1 Dec – 14 Dec 2026". */
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 /**
  * Search, filters, status tab, sorting and page of a parts list (Parts Catalogue, Stock), kept in the page address so
- * a refresh keeps them. Gives the API parameters and the ready-made toolbar and Filters drawer.
+ * a refresh keeps them. Gives the API parameters and the ready-made toolbar and Filters drawer. The first of `views`
+ * is the one a page opens with. With `dated` the list is a log (Ledger, Transfers): dates instead of rates and sorting.
  */
-export function usePartFilters({ branchId, views, onChange }: {
+export function usePartFilters<V extends string>({ branchId, views, dated = false, noun = 'part', onChange }: {
   branchId: string;
-  views: readonly PartCatalogueView[];
+  views: readonly [V, ...V[]];
+  dated?: boolean;
+  /** What the list holds, e.g. "transfer". */
+  noun?: string;
   /** Called with every change, also of the page (e.g. to untick the rows). */
   onChange?: () => void;
 }) {
@@ -73,7 +81,10 @@ export function usePartFilters({ branchId, views, onChange }: {
   const links = get('cat').split(LINK_LIST_SEP).filter(Boolean);
   const minPrice = get('min');
   const maxPrice = get('max');
-  const view = views.find((v) => v === get('view')) ?? 'all';
+  const from = get('from');
+  const to = get('to');
+  const partId = get('partId');
+  const view = views.find((v) => v === get('view')) ?? views[0];
   const sort = PART_CATALOGUE_SORTS.find((s) => s === get('sort')) ?? 'name';
   const page = Math.max(1, Math.floor(Number(get('page'))) || 1);
 
@@ -115,6 +126,8 @@ export function usePartFilters({ branchId, views, onChange }: {
     ...brandIds.map((id) => ({ key: id, label: brandName(id), remove: () => setBrands(without(brandIds, id)) })),
     ...modelIds.map((id) => ({ key: id, label: modelName(id), remove: () => setModels(without(modelIds, id)) })),
     ...links.map((l) => ({ key: l, label: linkLabel(parseLink(l)), remove: () => setLinks(without(links, l)) })),
+    ...(partId ? [{ key: 'part', label: `Only ${get('part') || 'one part'}`, remove: () => update({ partId: '', part: '' }) }] : []),
+    ...(from || to ? [{ key: 'dates', label: from === to ? day(from) : from && to ? `${day(from)} – ${day(to)}` : from ? `From ${day(from)}` : `Up to ${day(to)}`, remove: () => update({ from: '', to: '' }) }] : []),
     ...(minPrice || maxPrice ? [{ key: 'rate', label: rateLabel, remove: () => update({ min: '', max: '' }) }] : []),
   ];
 
@@ -142,8 +155,27 @@ export function usePartFilters({ branchId, views, onChange }: {
     </select>
   );
 
+  const ranges = quickRanges(false);
+  const picked = ranges.findIndex((r) => r.from === from && r.to === to);
+  const dateFilter = (
+    <select
+      value={!from && !to ? '' : picked >= 0 ? String(picked) : 'custom'}
+      onChange={(e) => {
+        const r = ranges[Number(e.target.value)];
+        if (e.target.value === 'custom') setDrawerOpen(true);
+        else update({ from: (e.target.value && r?.from) || '', to: (e.target.value && r?.to) || '' });
+      }}
+      aria-label="Dates"
+      className={inputClass}
+    >
+      <option value="">Any date</option>
+      {ranges.map((r, i) => <option key={r.label} value={i}>{r.label}</option>)}
+      <option value="custom">Choose dates…</option>
+    </select>
+  );
+
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const filterCount = brandIds.length + modelIds.length + links.length + (minPrice || maxPrice ? 1 : 0);
+  const filterCount = brandIds.length + modelIds.length + links.length + (minPrice || maxPrice ? 1 : 0) + (from || to ? 1 : 0) + (partId ? 1 : 0);
   const filtersButton = (className = '') => (
     <Button variant="secondary" onClick={() => setDrawerOpen(true)} aria-haspopup="dialog" className={`h-10 shrink-0 ${className}`}>
       <SlidersHorizontal className="size-4" aria-hidden /> Filters
@@ -155,10 +187,11 @@ export function usePartFilters({ branchId, views, onChange }: {
       <div className="flex gap-2 [&_input]:h-10 [&_select]:h-10">
         <SearchBox value={term} onChange={(q) => update({ q })} />
         {/* Where these do not fit, they are in the Filters drawer. */}
-        <div className="hidden w-40 shrink-0 @min-[36rem]:block">{brandFilter}</div>
-        <div className="hidden w-44 shrink-0 @min-[52rem]:block">{modelFilter}</div>
-        <div className="hidden w-44 shrink-0 @min-[64rem]:block">{categoryFilter}</div>
-        <div className="hidden w-44 shrink-0 @min-[78rem]:block">{sortFilter}</div>
+        {dated && <div className="hidden w-40 shrink-0 @min-[36rem]:block">{dateFilter}</div>}
+        <div className={`hidden w-40 shrink-0 ${dated ? '@min-[48rem]:block' : '@min-[36rem]:block'}`}>{brandFilter}</div>
+        <div className={`hidden w-44 shrink-0 ${dated ? '@min-[64rem]:block' : '@min-[52rem]:block'}`}>{modelFilter}</div>
+        <div className={`hidden w-44 shrink-0 ${dated ? '@min-[78rem]:block' : '@min-[64rem]:block'}`}>{categoryFilter}</div>
+        {!dated && <div className="hidden w-44 shrink-0 @min-[78rem]:block">{sortFilter}</div>}
         {filtersButton()}
       </div>
       {chips.length > 0 && (
@@ -182,18 +215,33 @@ export function usePartFilters({ branchId, views, onChange }: {
       footer={
         <>
           <Button variant="link" onClick={() => update({ ...NO_FILTERS, q: term, sort: '' })}>Reset</Button>
-          <Button onClick={() => setDrawerOpen(false)} className="ml-auto h-11 px-6!">{loading ? 'Loading…' : `Show ${plural(total, 'part')}`}</Button>
+          <Button onClick={() => setDrawerOpen(false)} className="ml-auto h-11 px-6!">{loading ? 'Loading…' : `Show ${plural(total, noun)}`}</Button>
         </>
       }
     >
       <div className="space-y-5">
+        {dated && (
+          <FilterField label="Dates">
+            {dateFilter}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {([['From', from, 'from', undefined, to], ['To', to, 'to', from, undefined]] as const).map(([label, value, key, min, max]) => (
+                <label key={key} className="block text-xs text-slate-500">
+                  {label}
+                  <input type="date" value={value} min={min || undefined} max={max || undefined} onChange={(e) => update({ [key]: e.target.value })} className={`${inputClass} mt-1 max-md:text-base!`} />
+                </label>
+              ))}
+            </div>
+          </FilterField>
+        )}
         <FilterField label="Brand">{brandFilter}</FilterField>
         <FilterField label="Model">{modelFilter}</FilterField>
         <FilterField label="Category / sub-category">{categoryFilter}</FilterField>
-        <FilterField label="Customer rate">
-          <RateRange key={`${minPrice}|${maxPrice}`} min={minPrice} max={maxPrice} onChange={(min, max) => update({ min, max })} />
-        </FilterField>
-        <FilterField label="Sort by">{sortFilter}</FilterField>
+        {!dated && (
+          <FilterField label="Customer rate">
+            <RateRange key={`${minPrice}|${maxPrice}`} min={minPrice} max={maxPrice} onChange={(min, max) => update({ min, max })} />
+          </FilterField>
+        )}
+        {!dated && <FilterField label="Sort by">{sortFilter}</FilterField>}
       </div>
     </Drawer>
   );
@@ -206,7 +254,7 @@ export function usePartFilters({ branchId, views, onChange }: {
     categories: cats.data ?? [],
     filtered: chips.length > 0,
     update,
-    showAll: () => update({ ...NO_FILTERS, view: '' }),
+    showAll: () => update({ ...NO_FILTERS, view: views[0] === 'all' ? '' : 'all' }),
     /** Query parameters for the API. */
     query: {
       page,
@@ -216,10 +264,8 @@ export function usePartFilters({ branchId, views, onChange }: {
       brandId: brandIds.join(','),
       deviceModelId: modelIds.join(','),
       links: links.join(LINK_LIST_SEP),
-      minPrice,
-      maxPrice,
       view,
-      sort,
+      ...(dated ? { from, to, partId } : { minPrice, maxPrice, sort }),
     },
     toolbar,
     filtersButton,
@@ -228,11 +274,11 @@ export function usePartFilters({ branchId, views, onChange }: {
 }
 
 /** Round status tabs with counts; on phones the row scrolls sideways. */
-export function StatusTabs({ views, labels, counts, view, onChange }: {
-  views: readonly PartCatalogueView[];
-  labels: Record<PartCatalogueView, string>;
-  counts: Partial<Record<PartCatalogueView, number>>;
-  view: PartCatalogueView;
+export function StatusTabs<V extends string>({ views, labels, counts, view, onChange }: {
+  views: readonly V[];
+  labels: Record<V, string>;
+  counts: Partial<Record<V, number>>;
+  view: V;
   onChange: (view: string) => void;
 }) {
   return (
@@ -242,7 +288,7 @@ export function StatusTabs({ views, labels, counts, view, onChange }: {
           key={v}
           type="button"
           aria-pressed={view === v}
-          onClick={() => onChange(v === 'all' ? '' : v)}
+          onClick={() => onChange(v === views[0] ? '' : v)}
           className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-all duration-150 active:scale-[0.97] ${view === v ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}
         >
           {labels[v]}
@@ -270,7 +316,7 @@ export function groupColours<T extends PartLookupDto & { group: string }>(rows: 
   const groups: { key: string; parts: T[] }[] = [];
   for (const p of rows) {
     const last = groups.at(-1);
-    if (last?.key === p.group) last.parts.push(p);
+    if (last && last.key === p.group) last.parts.push(p);
     else groups.push({ key: p.group, parts: [p] });
   }
   return groups;
@@ -290,7 +336,7 @@ export function useOpenGroups() {
 }
 
 /** What a parts list shows instead of rows: loading, an error, or nothing found. Null when there are rows. */
-export function ListMessage({ error, loading, empty, emptyText, onRetry, onShowAll }: {
+export function ListMessage({ error, loading, empty, emptyText, onRetry, onShowAll, showAllLabel = 'Show all parts' }: {
   error: Error | null;
   loading: boolean;
   empty: boolean;
@@ -298,11 +344,12 @@ export function ListMessage({ error, loading, empty, emptyText, onRetry, onShowA
   onRetry: () => void;
   /** Set when a filter or tab is on. */
   onShowAll?: () => void;
+  showAllLabel?: string;
 }): ReactNode {
   if (error) {
     return (
       <div className="px-6 py-16 text-center">
-        <p className="font-medium">Could not load the parts</p>
+        <p className="font-medium">Could not load the list</p>
         <p className="mt-1 mb-4 text-sm text-slate-500">{error.message}</p>
         <Button variant="secondary" onClick={onRetry}>Try again</Button>
       </div>
@@ -313,7 +360,7 @@ export function ListMessage({ error, loading, empty, emptyText, onRetry, onShowA
   return (
     <div className="px-6 py-16 text-center">
       <p className="text-lg font-medium">{emptyText}</p>
-      {onShowAll && <button type="button" onClick={onShowAll} className="mt-1 text-sm font-medium text-brand-600 hover:underline">Show all parts</button>}
+      {onShowAll && <button type="button" onClick={onShowAll} className="mt-1 text-sm font-medium text-brand-600 hover:underline">{showAllLabel}</button>}
     </div>
   );
 }

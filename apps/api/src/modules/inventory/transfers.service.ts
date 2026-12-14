@@ -1,18 +1,24 @@
 import {
   ROLES,
+  STOCK_TRANSFER_VIEWS,
   STORE_ROLES,
   type StockTransferCreateData,
   type StockTransferDto,
+  type StockTransferListDto,
   type StockTransferListQuery,
   type StockTransferReceiveData,
   type StockTransferRequestData,
+  type StockTransferView,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { assertBranchAccess } from '../../lib/access.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
+import { optionalBusinessRange } from '../../lib/business-date.ts';
+import { pageArgs, toPage } from '../../lib/pagination.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { partFilterOf } from '../parts/parts.service.ts';
 import { applyMovement } from './stock.ts';
 import { notifyWaitingJobsForPart } from './spare-notify.ts';
 
@@ -332,17 +338,31 @@ export async function resolveShortage(id: string, note: string | undefined, acto
   return toDto(row);
 }
 
-export async function list(query: StockTransferListQuery, actor: Actor) {
+/** Stock Transfers page: one tab of the branch's transfers, with the number waiting in each tab. */
+export async function list(query: StockTransferListQuery, actor: Actor): Promise<StockTransferListDto> {
   if (!STORE_ROLES.includes(actor.role)) throw HttpError.forbidden();
   const branch = isCentral(actor) ? (query.branchId ?? actor.branchId) : (actor.branchId ?? query.branchId);
-  const where: Prisma.StockTransferWhereInput =
-    query.view === 'incoming'
-      ? { status: { in: ['SENT', 'PARTIALLY_RECEIVED', 'REQUESTED', 'APPROVED'] }, ...(branch && { toBranchId: branch }) }
-      : query.view === 'outgoing'
-        ? { status: { in: ['SENT', 'REQUESTED', 'APPROVED'] }, ...(branch && { fromBranchId: branch }) }
-        : branch
-          ? { OR: [{ fromBranchId: branch }, { toBranchId: branch }] }
-          : {};
-  const rows = await prisma.stockTransfer.findMany({ where, select, orderBy: [{ sentAt: 'desc' }, { requestedAt: 'desc' }], take: 200 });
-  return rows.map(toDto);
+  if (!branch) throw HttpError.badRequest('Invalid request', { branchId: ['Select a branch'] });
+  const tabs: Record<StockTransferView, Prisma.StockTransferWhereInput> = {
+    receive: { status: 'SENT', toBranchId: branch },
+    answer: { status: { in: ['REQUESTED', 'APPROVED'] }, fromBranchId: branch },
+    sent: { status: 'SENT', fromBranchId: branch },
+    asked: { status: { in: ['REQUESTED', 'APPROVED'] }, toBranchId: branch },
+    short: { status: 'PARTIALLY_RECEIVED', OR: [{ toBranchId: branch }, { fromBranchId: branch }] },
+    all: { OR: [{ fromBranchId: branch }, { toBranchId: branch }] },
+  };
+  const range = optionalBusinessRange(query.from, query.to);
+  const base: Prisma.StockTransferWhereInput = {
+    part: await partFilterOf(query),
+    // A request has no sent date until it is dispatched.
+    ...(range && { OR: [{ sentAt: range }, { sentAt: null, requestedAt: range }] }),
+  };
+  const where = { AND: [base, tabs[query.view]] };
+  const [rows, ...totals] = await Promise.all([
+    // Newest first: ids are time-ordered.
+    prisma.stockTransfer.findMany({ where, select, orderBy: { id: 'desc' }, ...pageArgs(query) }),
+    ...STOCK_TRANSFER_VIEWS.map((v) => prisma.stockTransfer.count({ where: { AND: [base, tabs[v]] } })),
+  ]);
+  const counts = Object.fromEntries(STOCK_TRANSFER_VIEWS.map((v, i) => [v, totals[i]!])) as StockTransferListDto['counts'];
+  return { ...toPage(rows.map(toDto), counts[query.view], query), counts };
 }

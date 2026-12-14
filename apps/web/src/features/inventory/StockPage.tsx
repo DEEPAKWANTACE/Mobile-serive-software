@@ -21,7 +21,7 @@ import { useStoreBranch } from './useStoreBranch';
 
 type Dialog = { kind: 'receive' } | { kind: 'receive' | 'adjust' | 'transfer' | 'recall' | 'supply'; part: PartLookupDto } | { kind: 'order'; parts: PartLookupDto[]; fromTicks?: boolean } | null;
 
-const VIEWS: PartCatalogueView[] = ['all', 'in', 'need', 'low', 'out'];
+const VIEWS: [PartCatalogueView, ...PartCatalogueView[]] = ['all', 'in', 'need', 'low', 'out'];
 /** The forms take the part with its brand and model as plain names. */
 const toStockPart = (p: PartLookupDto): StockRowDto['part'] => ({ ...p, brand: p.brand?.name ?? null, model: p.model?.name ?? null });
 const toStockRow = (p: PartLookupDto): StockRowDto => ({ part: toStockPart(p), quantity: p.stock ?? 0, low: (p.stock ?? 0) <= p.reorderLevel });

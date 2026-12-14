@@ -12,6 +12,7 @@ import type {
   StockAdjustmentRequestData,
   StockAdjustmentRequestDto,
   StockListQuery,
+  StockLedgerDto,
   StockMovementDto,
   StockReceiptData,
   StockRowDto,
@@ -20,6 +21,7 @@ import {
   PART_REQUEST_JOB_STATUSES,
   ROLES,
   SPARE_HOLD_STATUSES,
+  STOCK_MOVEMENT_TYPES,
   STORE_ROLES,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
@@ -34,7 +36,8 @@ import { jobPartSelect, toJobPartDto } from './job-part.ts';
 import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
-import { branchStock } from '../parts/parts.service.ts';
+import { branchStock, partFilterOf } from '../parts/parts.service.ts';
+import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
 import { anyOf } from '../../lib/query-list.ts';
 
@@ -186,15 +189,16 @@ export async function adjust(data: StockAdjustmentData, actor: Actor) {
   });
 }
 
-export async function movements(query: MovementListQuery, actor: Actor) {
-  const branchId = viewBranch(actor, query.branchId);
-  const where: Prisma.StockMovementWhereInput = {
-    branchId,
+/** Stock Ledger: every movement of the branch, with the counts per type and the pieces in / out under the same filters. */
+export async function movements(query: MovementListQuery, actor: Actor): Promise<StockLedgerDto> {
+  const base: Prisma.StockMovementWhereInput = {
+    branchId: viewBranch(actor, query.branchId),
     partId: query.partId,
-    type: anyOf(query.type),
-    ...(query.search && { part: { OR: [{ code: contains(query.search) }, { name: contains(query.search) }] } }),
+    part: await partFilterOf(query),
+    createdAt: optionalBusinessRange(query.from, query.to),
   };
-  const [rows, total] = await prisma.$transaction([
+  const where = { ...base, type: anyOf(query.type) };
+  const [rows, byType, total, inSum, outSum] = await Promise.all([
     prisma.stockMovement.findMany({
       where,
       select: {
@@ -206,22 +210,31 @@ export async function movements(query: MovementListQuery, actor: Actor) {
         reference: true,
         note: true,
         createdAt: true,
-        part: { select: { id: true, code: true, name: true } },
+        part: { select: { id: true, code: true, name: true, color: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } } },
         job: { select: { id: true, jobNumber: true } },
         createdBy: { select: { id: true, name: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       ...pageArgs(query),
     }),
+    prisma.stockMovement.groupBy({ by: ['type'], where: base, _count: { _all: true } }),
     prisma.stockMovement.count({ where }),
+    prisma.stockMovement.aggregate({ where: { AND: [where, { quantity: { gt: 0 } }] }, _sum: { quantity: true } }),
+    prisma.stockMovement.aggregate({ where: { AND: [where, { quantity: { lt: 0 } }] }, _sum: { quantity: true } }),
   ]);
-  const items: StockMovementDto[] = rows.map((r) => ({
+  const items: StockMovementDto[] = rows.map(({ part: { deviceModel, brand, ...part }, ...r }) => ({
     ...r,
+    part: { ...part, brand: brand?.name ?? null, model: deviceModel?.name ?? null },
     job: r.job ? { ...r.job, jobNumber: publicJobNumber(r.job.jobNumber) } : null,
     unitCost: r.unitCost?.toNumber() ?? null,
     createdAt: r.createdAt.toISOString(),
   }));
-  return toPage(items, total, query);
+  const counts: StockLedgerDto['counts'] = { all: 0 };
+  for (const type of STOCK_MOVEMENT_TYPES) {
+    counts[type] = byType.find((t) => t.type === type)?._count._all ?? 0;
+    counts.all! += counts[type];
+  }
+  return { ...toPage(items, total, query), counts, piecesIn: inSum._sum.quantity ?? 0, piecesOut: -(outSum._sum.quantity ?? 0) };
 }
 
 // ─── Job parts ──────────────────────────────────────────────────────────────

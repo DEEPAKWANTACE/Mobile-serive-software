@@ -36,3 +36,9 @@ export function businessRange(from: string, to: string) {
   const end = startOfBusinessDay(to);
   return { gte: startOfBusinessDay(from), lt: new Date(end.getTime() + 86_400_000) };
 }
+
+/** Same, with either end left open; undefined when neither is given. */
+export function optionalBusinessRange(from?: string, to?: string) {
+  if (!from && !to) return undefined;
+  return { ...(from && { gte: startOfBusinessDay(from) }), ...(to && { lt: businessRange(to, to).lt }) };
+}

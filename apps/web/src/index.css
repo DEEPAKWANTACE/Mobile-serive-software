@@ -364,6 +364,12 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
 /* Stock page rows: the quantity beside the name, the action icons in a line of their own on phones. */
 .pl-row.pl-stock:not(.pl-stock-group) { grid-template: "chk prod stock" auto "price price price" auto "act act act" auto / var(--chk, 1.25rem) minmax(0, 1fr) auto; }
 .pl-stock .pl-act { flex-direction: row; justify-content: space-between; align-items: center; }
+/* Ledger and transfer rows: an icon or tick, the part, what happened, the quantity, when; then buttons (transfers). */
+.pl-row.pl-log { grid-template: "chk prod stock" auto "chk cat cat" auto "chk price price" auto / var(--chk, 1.25rem) minmax(0, 1fr) auto; row-gap: 0.35rem; align-items: start; }
+.pl-row.pl-log.pl-acts { grid-template: "chk prod stock" auto "chk cat cat" auto "chk price price" auto "act act act" auto / var(--chk, 1.25rem) minmax(0, 1fr) auto; }
+.pl-log .pl-act { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.pl-log .pl-act:not(:empty) { margin-top: 0.35rem; }
+.pl-day { padding: 0.5rem 1rem; border-bottom: 1px solid var(--app-line); background: var(--app-bg-2); color: var(--app-muted); font-size: 0.8rem; font-weight: 600; }
 /* Colours of one part, opened under its row. */
 .pl-group { background: color-mix(in srgb, var(--app-signal) 5%, transparent); box-shadow: inset 3px 0 0 var(--app-signal); }
 .pl-act { grid-area: act; display: flex; flex-direction: column; gap: 0.15rem; }
@@ -371,6 +377,8 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
   .pl-row { grid-template: "chk prod price act" auto "chk stock price act" auto / 1.25rem minmax(0, 1fr) 19.5rem auto; column-gap: 1.1rem; row-gap: 0.5rem; padding: 0.9rem 1rem; align-items: center; }
   .pl-row.pl-stock.pl-stock { grid-template: "chk prod stock act" auto "chk price stock act" auto / var(--chk, 1.25rem) minmax(0, 1fr) 8rem 10.25rem; }
   .pl-stock .pl-act { justify-content: flex-end; }
+  .pl-row.pl-log { grid-template: "chk prod cat stock" auto "chk prod price stock" auto / var(--chk, 1.25rem) minmax(0, 1fr) minmax(0, 1fr) 6.5rem; align-items: center; }
+  .pl-row.pl-log.pl-acts { grid-template: "chk prod cat stock" auto "chk prod price act" auto / var(--chk, 1.25rem) minmax(0, 1fr) minmax(0, 1fr) 11.5rem; }
   .pl-row.pl-view { grid-template: "prod stock price" auto / minmax(0, 1fr) auto 7rem; }
   .pl-head { column-gap: 1.1rem; padding-inline: 1rem; }
 }
@@ -381,6 +389,10 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
   .pl-head.pl-view { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 8rem; }
   .pl-row.pl-stock.pl-stock { grid-template: "chk prod cat stock price act" auto / var(--chk, 1.25rem) minmax(0, 1.35fr) minmax(0, 1fr) 8.5rem 9rem 10.25rem; }
   .pl-head.pl-stock { grid-template-columns: var(--chk, 1.25rem) minmax(0, 1.35fr) minmax(0, 1fr) 8.5rem 9rem 10.25rem; }
+  .pl-row.pl-log { grid-template: "chk prod cat stock price" auto / var(--chk, 1.25rem) minmax(0, 1.2fr) minmax(0, 1.2fr) 7rem 11rem; }
+  .pl-head.pl-log { grid-template-columns: var(--chk, 1.25rem) minmax(0, 1.2fr) minmax(0, 1.2fr) 7rem 11rem; }
+  .pl-row.pl-log.pl-acts { grid-template: "chk prod cat stock price act" auto / var(--chk, 1.25rem) minmax(0, 1.2fr) minmax(0, 1.1fr) 5.5rem 10.5rem 11.5rem; }
+  .pl-head.pl-log.pl-acts { grid-template-columns: var(--chk, 1.25rem) minmax(0, 1.2fr) minmax(0, 1.1fr) 5.5rem 10.5rem 11.5rem; }
   .pl-narrow { display: none; }
   .pl-wide { display: block; }
   .pl-act { flex-direction: row; }

@@ -80,7 +80,7 @@ inventoryRoutes.get('/spare-holds', store, async (req, res) => {
 });
 
 // Stock transfers between branches
-inventoryRoutes.get('/transfers', store, validate({ query: stockTransferListQuerySchema }), async (req, res) => {
+inventoryRoutes.get('/transfer-list', store, validate({ query: stockTransferListQuerySchema }), async (req, res) => {
   res.json(await transfers.list(res.locals.query as StockTransferListQuery, actorOf(req)));
 });
 inventoryRoutes.post('/transfers', store, validate({ body: stockTransferCreateSchema }), async (req, res) => {
