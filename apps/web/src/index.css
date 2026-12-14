@@ -361,11 +361,16 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
 .pl-row.pl-view { grid-template: "prod price" auto "stock stock" auto / minmax(0, 1fr) auto; }
 .pl-head { grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; padding-block: 0.65rem; background: var(--app-bg-2); color: var(--app-muted); font-size: 0.8rem; }
 .pl-head.pl-view, .pl-wide { display: none; }
+/* Stock page rows: the quantity beside the name, the action icons in a line of their own on phones. */
+.pl-row.pl-stock:not(.pl-stock-group) { grid-template: "chk prod stock" auto "price price price" auto "act act act" auto / var(--chk, 1.25rem) minmax(0, 1fr) auto; }
+.pl-stock .pl-act { flex-direction: row; justify-content: space-between; align-items: center; }
 /* Colours of one part, opened under its row. */
 .pl-group { background: color-mix(in srgb, var(--app-signal) 5%, transparent); box-shadow: inset 3px 0 0 var(--app-signal); }
 .pl-act { grid-area: act; display: flex; flex-direction: column; gap: 0.15rem; }
 @container pl (min-width: 40rem) {
   .pl-row { grid-template: "chk prod price act" auto "chk stock price act" auto / 1.25rem minmax(0, 1fr) 19.5rem auto; column-gap: 1.1rem; row-gap: 0.5rem; padding: 0.9rem 1rem; align-items: center; }
+  .pl-row.pl-stock.pl-stock { grid-template: "chk prod stock act" auto "chk price stock act" auto / var(--chk, 1.25rem) minmax(0, 1fr) 8rem 10.25rem; }
+  .pl-stock .pl-act { justify-content: flex-end; }
   .pl-row.pl-view { grid-template: "prod stock price" auto / minmax(0, 1fr) auto 7rem; }
   .pl-head { column-gap: 1.1rem; padding-inline: 1rem; }
 }
@@ -374,6 +379,8 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
   .pl-head { grid-template-columns: 1.25rem minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 19.5rem 4.2rem; }
   .pl-row.pl-view { grid-template: "prod cat stock price" auto / minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 8rem; }
   .pl-head.pl-view { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 8rem; }
+  .pl-row.pl-stock.pl-stock { grid-template: "chk prod cat stock price act" auto / var(--chk, 1.25rem) minmax(0, 1.35fr) minmax(0, 1fr) 8.5rem 9rem 10.25rem; }
+  .pl-head.pl-stock { grid-template-columns: var(--chk, 1.25rem) minmax(0, 1.35fr) minmax(0, 1fr) 8.5rem 9rem 10.25rem; }
   .pl-narrow { display: none; }
   .pl-wide { display: block; }
   .pl-act { flex-direction: row; }

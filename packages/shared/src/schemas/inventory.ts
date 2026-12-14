@@ -92,8 +92,8 @@ export const partListQuerySchema = listQuerySchema.extend({
   hidden: queryBoolean,
 });
 
-/** Status tabs of the Parts Catalogue. */
-export const PART_CATALOGUE_VIEWS = ['all', 'in', 'low', 'out', 'nocat', 'nocost', 'inactive', 'hidden'] as const;
+/** Status tabs of the Parts Catalogue and the Stock page (`need` = at or below the alert level, none left included). */
+export const PART_CATALOGUE_VIEWS = ['all', 'in', 'need', 'low', 'out', 'nocat', 'nocost', 'inactive', 'hidden'] as const;
 export type PartCatalogueView = (typeof PART_CATALOGUE_VIEWS)[number];
 export const PART_CATALOGUE_SORTS = ['name', 'code', 'recent', 'stock', 'stock-desc', 'price', 'price-desc'] as const;
 export type PartCatalogueSort = (typeof PART_CATALOGUE_SORTS)[number];
@@ -147,6 +147,12 @@ export type PartCatalogueDto = Omit<Paginated<PartLookupDto>, 'items'> & {
   /** Rows once colours are grouped: what `page` and `pageSize` count (`total` counts parts). */
   totalGroups: number;
   counts: Partial<Record<PartCatalogueView, number>>;
+};
+/** The Stock page's list: the same parts, plus what the branch holds of them. */
+export type StockListDto = PartCatalogueDto & {
+  /** Pieces held of the listed parts, and their worth at purchase rate. */
+  pieces: number;
+  value: number;
 };
 
 export const partLookupQuerySchema = z.object({ code: partCode, branchId: z.uuid().optional() });

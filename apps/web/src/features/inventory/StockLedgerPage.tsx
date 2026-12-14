@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { STOCK_MOVEMENT_LABELS, STOCK_MOVEMENT_TYPES, type Paginated, type StockMovementDto } from '@msm/shared';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -19,7 +20,10 @@ export function StockLedgerPage() {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
-  const params = { branchId, search, type, page, pageSize: 50 };
+  // Opened from a part on the Stock page: only that part's movements.
+  const [address, setAddress] = useSearchParams();
+  const partId = address.get('partId') ?? '';
+  const params = { branchId, partId, search, type, page, pageSize: 50 };
   const { data, isLoading } = useQuery({
     queryKey: ['inventory', 'movements', params],
     queryFn: () => api.get<Paginated<StockMovementDto>>(`/inventory/movements?${toQueryString(params)}`),
@@ -75,6 +79,12 @@ export function StockLedgerPage() {
           placeholder="All types"
           options={STOCK_MOVEMENT_TYPES.map((t) => ({ value: t, label: STOCK_MOVEMENT_LABELS[t] }))}
         />
+        {partId && (
+          <button type="button" onClick={() => (setAddress({}, { replace: true }), setPage(1))} className="flex h-8 max-w-full items-center gap-1.5 rounded-full bg-brand-50 pr-2 pl-3 text-sm text-brand-800 transition hover:bg-brand-100 active:scale-[0.97]">
+            <span className="truncate">Only {address.get('part') || 'one part'}</span>
+            <X className="size-3.5 shrink-0" aria-label="Show every part" />
+          </button>
+        )}
       </FilterBar>
       {needsBranch ? (
         <p className="text-sm text-slate-500">Select a branch.</p>

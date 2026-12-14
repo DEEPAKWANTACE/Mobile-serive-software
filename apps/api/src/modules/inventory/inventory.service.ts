@@ -2,6 +2,7 @@ import type {
   BranchStoreDashboardDto,
   JobStatus,
   MovementListQuery,
+  PartCatalogueQuery,
   PartRequestData,
   PartRequestDto,
   PartRequestListQuery,
@@ -33,6 +34,7 @@ import { jobPartSelect, toJobPartDto } from './job-part.ts';
 import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
+import { branchStock } from '../parts/parts.service.ts';
 import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
 import { anyOf } from '../../lib/query-list.ts';
 
@@ -110,6 +112,9 @@ export async function stock(query: StockListQuery, actor: Actor) {
   const start = (query.page - 1) * query.pageSize;
   return toPage(rows.slice(start, start + query.pageSize), rows.length, query);
 }
+
+/** The Stock page: filters, status tabs, colours grouped. */
+export const stockList = async (query: PartCatalogueQuery, actor: Actor) => branchStock(query, viewBranch(actor, query.branchId));
 
 async function activePart(partId: string) {
   const part = await prisma.part.findUnique({ where: { id: partId }, select: { id: true, code: true, name: true, isActive: true } });

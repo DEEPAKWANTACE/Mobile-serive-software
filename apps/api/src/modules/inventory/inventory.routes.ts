@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   idParamSchema,
   movementListQuerySchema,
+  partCatalogueQuerySchema,
   partRequestActionSchema,
   partRequestListQuerySchema,
   ROLES,
@@ -15,6 +16,7 @@ import {
   stockTransferListQuerySchema,
   stockTransferReceiveSchema,
   stockTransferRequestSchema,
+  type PartCatalogueQuery,
   type StockTransferListQuery,
 } from '@msm/shared';
 import { authorize } from '../../middleware/authorize.ts';
@@ -32,6 +34,9 @@ inventoryRoutes.get('/branch-dashboard', store, async (req, res) => {
   res.json(await service.branchDashboard(typeof req.query.branchId === 'string' ? req.query.branchId : undefined, actorOf(req)));
 });
 inventoryRoutes.get('/stock', store, validate({ query: stockListQuerySchema }), controller.stock);
+inventoryRoutes.get('/stock-list', store, validate({ query: partCatalogueQuerySchema }), async (req, res) => {
+  res.json(await service.stockList(res.locals.query as PartCatalogueQuery, actorOf(req)));
+});
 inventoryRoutes.post('/receipts', store, validate({ body: stockReceiptSchema }), controller.receive);
 inventoryRoutes.post('/adjustments', store, validate({ body: stockAdjustmentSchema }), controller.adjust);
 inventoryRoutes.get('/adjustment-requests', store, async (req, res) => {

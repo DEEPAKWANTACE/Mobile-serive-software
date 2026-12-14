@@ -8,7 +8,7 @@ import { phonesOf, RATES, type RateKey } from './PartRow';
 const unique = (list: string[]) => [...new Set(list)];
 
 /** "₹250", or "₹200 – ₹250" when the colours differ. */
-function range(parts: PartLookupDto[], key: RateKey) {
+export function range(parts: PartLookupDto[], key: RateKey) {
   const values = parts.flatMap((p) => (p[key] === null ? [] : [p[key]]));
   if (!values.length) return '—';
   const low = Math.min(...values);
@@ -20,7 +20,7 @@ function range(parts: PartLookupDto[], key: RateKey) {
  * One part kept in several colours, shown as a single row: its colours, total stock and rates. Opening it lists each
  * colour (`children`), which is a part of its own with its own code, stock and rates.
  */
-export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, onTick, children }: {
+export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, onTick, className, cells, children }: {
   parts: PartLookupDto[];
   manages: boolean;
   open: boolean;
@@ -29,6 +29,9 @@ export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, 
   tickable: number;
   ticked: number;
   onTick: () => void;
+  /** Row layout of another page, with its own cells after the stock (default: the rates). */
+  className?: string;
+  cells?: ReactNode;
   children: ReactNode;
 }) {
   const name = parts[0]!.name;
@@ -39,7 +42,7 @@ export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, 
   const low = parts.filter((p) => (p.stock ?? 0) > 0 && p.stock! <= p.reorderLevel).length;
   return (
     <>
-      <div className={`pl-row ${manages ? '' : 'pl-view'}`} data-checked={ticked > 0 || undefined}>
+      <div className={`pl-row ${className ?? (manages ? '' : 'pl-view')}`} data-checked={ticked > 0 || undefined}>
         {manages && (
           <div className="self-center [grid-area:chk]">
             {tickable > 0 && (
@@ -82,6 +85,7 @@ export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, 
           {stocked && out > 0 && out < parts.length && <span className="text-xs whitespace-nowrap text-rose-700">{out} out of stock</span>}
           {stocked && low > 0 && <span className="text-xs whitespace-nowrap text-amber-700">{low} low</span>}
         </div>
+        {cells ?? (
         <div className="min-w-0 [grid-area:price]">
           {manages ? (
             <div className="grid grid-cols-3 gap-2 text-sm">
@@ -96,8 +100,9 @@ export function ColourGroup({ parts, manages, open, onToggle, tickable, ticked, 
             <p className="text-right font-semibold text-brand-700">{range(parts, 'sellingPrice')}</p>
           )}
         </div>
+        )}
         {/* Keeps the rates in line with the rows that have buttons here. */}
-        {manages && <div className="pl-act min-w-8" />}
+        {manages && !cells && <div className="pl-act min-w-8" />}
       </div>
       {open && <div className="pl-group">{children}</div>}
     </>

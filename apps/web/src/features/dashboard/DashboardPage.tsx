@@ -254,8 +254,8 @@ function StoreDashboard() {
         <StatCard label="Stock Value" value={d ? formatCurrency(d.stockValue) : undefined} to="/store/stock" tone="info" icon={Wallet} />
         <StatCard label="Pending Receiving" value={d?.pendingReceiving} to="/store/transfers" tone={d?.pendingReceiving ? 'warning' : 'default'} icon={ArrowLeftRight} hint="View Details →" />
         <StatCard label="Today's Received" value={d?.todayReceived} to="/store/ledger" tone="brand" icon={Inbox} />
-        <StatCard label="Low Stock Alert" value={d?.lowStockAlert} to="/store/stock" tone={d?.lowStockAlert ? 'critical' : 'default'} icon={AlertTriangle} />
-        <StatCard label="Out of Stock" value={d?.outOfStock} to="/store/stock" tone={d?.outOfStock ? 'critical' : 'default'} icon={PackageSearch} />
+        <StatCard label="Low Stock Alert" value={d?.lowStockAlert} to="/store/stock?view=low" tone={d?.lowStockAlert ? 'critical' : 'default'} icon={AlertTriangle} />
+        <StatCard label="Out of Stock" value={d?.outOfStock} to="/store/stock?view=out" tone={d?.outOfStock ? 'critical' : 'default'} icon={PackageSearch} />
         <StatCard label="Today's Consumption" value={d?.todayConsumption} to="/store/reports" icon={Wrench} />
         <StatCard label="Pending Spare Parts" value={d?.pendingSpareParts} to="/store/requests" tone={d?.pendingSpareParts ? 'warning' : 'default'} icon={Clock} />
       </div>

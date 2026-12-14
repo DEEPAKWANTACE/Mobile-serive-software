@@ -57,11 +57,20 @@ type Props = {
 /** Bottom bar of the parts list: page numbers (`children`), or the bulk editor once parts are ticked. */
 export function PartsBulkBar({ children, ...props }: Props & { children: ReactNode }) {
   const ticked = props.selected.size > 0;
+  return <ListBar dark={ticked}>{ticked ? <BulkEditor key={String(props.hiddenView)} {...props} /> : <ListBarRow>{children}</ListBarRow>}</ListBar>;
+}
+
+/** Bar that stays at the bottom of a parts list; dark while rows are ticked. */
+export function ListBar({ dark, children }: { dark: boolean; children: ReactNode }) {
   return (
-    <div className={`sticky bottom-0 z-20 rounded-b-xl border-t shadow-[0_-10px_24px_-18px_rgba(0,0,0,0.45)] ${ticked ? 'border-transparent bg-[var(--app-text)] text-[var(--app-bg)]' : 'border-slate-200 bg-slate-50'}`}>
-      {ticked ? <BulkEditor key={String(props.hiddenView)} {...props} /> : <div className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 md:px-4">{children}</div>}
+    <div className={`sticky bottom-0 z-20 rounded-b-xl border-t shadow-[0_-10px_24px_-18px_rgba(0,0,0,0.45)] ${dark ? 'border-transparent bg-[var(--app-text)] text-[var(--app-bg)]' : 'border-slate-200 bg-slate-50'}`}>
+      {children}
     </div>
   );
+}
+
+export function ListBarRow({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 md:px-4">{children}</div>;
 }
 
 function BulkEditor({ rows, selected, onSelectedChange, categories, canHide, hiddenView }: Props) {

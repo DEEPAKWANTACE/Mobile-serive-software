@@ -50,7 +50,7 @@ export function CentralDashboard() {
         <StatCard label="Total Inventory Stock" value={d ? formatCurrency(d.central.value) : undefined} to="/store/stock" tone="info" icon={Boxes} hint={d ? `${d.central.units} units` : undefined} />
         <StatCard label="Total Branches" value={d?.totalBranches} to="/store/reports" icon={Building2} />
         <StatCard label="Pending Receiving" value={d?.linesInTransit} to="/central/supplies" tone="info" icon={PackageCheck} hint="In transit to branches" />
-        <StatCard label="Out of Stock" value={d?.outOfStockCount} to="/store/stock" tone={d?.outOfStockCount ? 'critical' : 'default'} icon={CircleDollarSign} hint="In Central Store" />
+        <StatCard label="Out of Stock" value={d?.outOfStockCount} to="/store/stock?view=out" tone={d?.outOfStockCount ? 'critical' : 'default'} icon={CircleDollarSign} hint="In Central Store" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

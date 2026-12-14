@@ -109,7 +109,7 @@ export function PageNumbers({ page, pages, onChange }: { page: number; pages: nu
       onClick={() => onChange(to)}
       aria-label={label}
       title={label}
-      className="grid size-10 place-items-center rounded-full border border-slate-300 transition hover:bg-slate-100 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
+      className="grid size-10 place-items-center rounded-full border border-current/25 transition hover:bg-current/10 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40"
     >
       {icon}
     </button>
@@ -120,12 +120,12 @@ export function PageNumbers({ page, pages, onChange }: { page: number; pages: nu
       <span className="px-2 md:hidden">{page} / {pages}</span>
       {near.map((p, i) => (
         <span key={p} className="hidden items-center gap-1.5 md:flex">
-          {i > 0 && p - near[i - 1]! > 1 && <span className="px-1 text-slate-400">…</span>}
+          {i > 0 && p - near[i - 1]! > 1 && <span className="px-1 opacity-50">…</span>}
           <button
             type="button"
             aria-current={p === page ? 'page' : undefined}
             onClick={() => p !== page && onChange(p)}
-            className={`h-9 min-w-9 rounded-full px-2 transition ${p === page ? 'bg-brand-600 font-semibold text-white' : 'hover:bg-slate-100'}`}
+            className={`h-9 min-w-9 rounded-full px-2 transition ${p === page ? 'bg-brand-600 font-semibold text-white' : 'hover:bg-current/10'}`}
           >
             {p}
           </button>

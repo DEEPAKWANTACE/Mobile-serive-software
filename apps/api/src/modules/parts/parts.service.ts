@@ -1,4 +1,4 @@
-import { linkKey, parseLink, ROLES, type PartCatalogueDto, type PartCatalogueQuery, type PartCatalogueView, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
+import { linkKey, parseLink, ROLES, type PartCatalogueDto, type PartCatalogueQuery, type PartCatalogueView, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData, roundMoney, type StockListDto } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -360,14 +360,37 @@ const sameName = (a: string | null, b: string | null) => (a ?? '').toLowerCase()
  * SQL cannot compare with each part's alert level here). All matching parts are read slim, then one page in full.
  */
 export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promise<PartCatalogueDto> {
-  const branchId = actor.branchId ?? query.branchId ?? null;
-  const manages = CATALOGUE_MANAGERS.includes(actor.role);
-  const hides = !!actor.branchId && (actor.role === ROLES.BRANCH_MANAGER || actor.role === ROLES.STOREKEEPER);
+  const { pieces: _pieces, value: _value, ...list } = await listParts(query, {
+    branchId: actor.branchId ?? query.branchId ?? null,
+    scope: catalogWhere(actor, { ...query, scope: 'effective' }),
+    manages: CATALOGUE_MANAGERS.includes(actor.role),
+    hides: !!actor.branchId && (actor.role === ROLES.BRANCH_MANAGER || actor.role === ROLES.STOREKEEPER),
+  });
+  return list;
+}
+
+/**
+ * Stock page: the branch's own parts list (the same as its Parts Catalogue) with what it holds. Other branches keep
+ * their own copies of a part, so those are left out unless this branch really holds some.
+ */
+export const branchStock = (query: PartCatalogueQuery, branchId: string): Promise<StockListDto> =>
+  listParts(query, {
+    branchId,
+    scope: { isActive: true, OR: [{ branchId }, { branchId: null }, { stocks: { some: { branchId, quantity: { not: 0 } } } }] },
+    manages: true,
+    hides: false,
+    stockPage: true,
+  });
+
+async function listParts(
+  query: PartCatalogueQuery,
+  { branchId, scope, manages, hides, stockPage }: { branchId: string | null; scope: Prisma.PartWhereInput; manages: boolean; hides: boolean; stockPage?: boolean },
+): Promise<StockListDto> {
   // Every word must match somewhere, so "y20 battery" finds batteries that fit a Y20.
   const words = query.search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
   const where: Prisma.PartWhereInput = {
     AND: [
-      catalogWhere(actor, { ...query, scope: 'effective' }),
+      scope,
       fitsFilter(query),
       ...(manages ? [] : [{ isActive: true }]),
       { sellingPrice: { gte: query.minPrice, lte: query.maxPrice } },
@@ -396,7 +419,9 @@ export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promis
   const wanted = query.links?.map(parseLink) ?? [];
   const rows = slim
     .filter((p) => !wanted.length || p.categories.map(parseLink).some((l) => wanted.some((w) => sameName(w.category, l.category) && (!w.subcategory || sameName(w.subcategory, l.subcategory)))))
-    .map((p) => ({ ...p, price: p.sellingPrice.toNumber(), stock: stockOf.get(p.id) ?? 0, hidden: hidden.has(p.id), listed: p.isActive && !hidden.has(p.id) }));
+    .map((p) => ({ ...p, price: p.sellingPrice.toNumber(), stock: stockOf.get(p.id) ?? 0, hidden: hidden.has(p.id) }))
+    // Pieces the branch still holds count as stock even if it deleted the part from its lists.
+    .map((p) => ({ ...p, listed: p.isActive && (!p.hidden || (!!stockPage && p.stock !== 0)) }));
   type SlimRow = (typeof rows)[number];
 
   const tabs: Partial<Record<PartCatalogueView, (p: SlimRow) => boolean>> = {
@@ -406,7 +431,8 @@ export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promis
       low: (p: SlimRow) => p.listed && p.stock > 0 && p.stock <= p.reorderLevel,
       out: (p: SlimRow) => p.listed && p.stock <= 0,
     }),
-    ...(manages && {
+    ...(stockPage && { need: (p: SlimRow) => p.listed && p.stock <= p.reorderLevel }),
+    ...(manages && !stockPage && {
       nocat: (p: SlimRow) => p.listed && !p.categories.length,
       nocost: (p: SlimRow) => p.listed && p.costPrice === null,
       inactive: (p: SlimRow) => !p.isActive && !p.hidden,
@@ -448,5 +474,7 @@ export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promis
     page,
     pageSize: query.pageSize,
     counts,
+    pieces: matching.reduce((s, p) => s + Math.max(0, p.stock), 0),
+    value: roundMoney(matching.reduce((s, p) => s + Math.max(0, p.stock) * (p.costPrice?.toNumber() ?? 0), 0)),
   };
 }
