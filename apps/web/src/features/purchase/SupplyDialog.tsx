@@ -11,7 +11,7 @@ import { printChallan } from './challan';
 
 export type SupplyLine = { partId: string; code: string; name: string; quantity: number; rate: number; pending?: number };
 
-/** Central Store stock by part, to show what can actually be sent. */
+/** Central Store stock by part and by code, to show what can actually be sent. */
 function useCentralStock() {
   const centralId = useAuth().user?.branch?.id;
   return useQuery({
@@ -25,7 +25,13 @@ function useCentralStock() {
         all.push(...res.items);
         if (all.length >= res.total || !res.items.length) break;
       }
-      return new Map(all.map((r) => [r.part.id, r.quantity]));
+      // An order names the branch's copy of a part; the Central Store holds its own copy, with the same code.
+      const left = new Map<string, number>();
+      for (const r of all) {
+        left.set(r.part.id, r.quantity);
+        left.set(r.part.code, Math.max(left.get(r.part.code) ?? 0, r.quantity));
+      }
+      return left;
     },
   });
 }
@@ -41,13 +47,13 @@ export function SupplyDialog({ po, branch, lines: initial, onDone }: { po?: Purc
   const [note, setNote] = useState('');
   const [error, setError] = useState<string>();
 
-  const available = (partId: string) => stock.data?.get(partId) ?? 0;
-  const quantityOf = (l: SupplyLine) => edits[l.partId]?.quantity ?? String(Math.min(l.quantity, available(l.partId)));
+  const available = (l: SupplyLine) => Math.max(stock.data?.get(l.partId) ?? 0, stock.data?.get(l.code) ?? 0);
+  const quantityOf = (l: SupplyLine) => edits[l.partId]?.quantity ?? String(Math.min(l.quantity, available(l)));
   const rateOf = (l: SupplyLine) => edits[l.partId]?.rate ?? String(l.rate);
   const edit = (partId: string, patch: { quantity?: string; rate?: string }) => setEdits((e) => ({ ...e, [partId]: { ...e[partId], ...patch } }));
 
   const sending = initial.map((l) => ({ line: l, quantity: Number(quantityOf(l)), rate: Number(rateOf(l)) })).filter((x) => x.quantity > 0);
-  const problem = sending.find((x) => !Number.isInteger(x.quantity) || x.quantity > available(x.line.partId) || (x.line.pending !== undefined && x.quantity > x.line.pending) || !(x.rate >= 0));
+  const problem = sending.find((x) => !Number.isInteger(x.quantity) || x.quantity > available(x.line) || (x.line.pending !== undefined && x.quantity > x.line.pending) || !(x.rate >= 0));
   const total = roundMoney(sending.reduce((s, x) => s + x.quantity * (x.rate || 0), 0));
 
   const save = useMutation({
@@ -89,14 +95,14 @@ export function SupplyDialog({ po, branch, lines: initial, onDone }: { po?: Purc
           <tbody className="divide-y divide-slate-100">
             {initial.map((l) => {
               const qty = Number(quantityOf(l));
-              const bad = qty > available(l.partId) || (l.pending !== undefined && qty > l.pending);
+              const bad = qty > available(l) || (l.pending !== undefined && qty > l.pending);
               return (
                 <tr key={l.partId}>
                   <td className="py-1.5 pr-3">
                     <span className="font-mono font-semibold">{l.code}</span> · {l.name}
                   </td>
                   {po && <td className="py-1.5 pr-3 text-right tabular-nums">{l.pending}</td>}
-                  <td className={`py-1.5 pr-3 text-right tabular-nums ${available(l.partId) === 0 ? 'font-semibold text-red-600' : ''}`}>{available(l.partId)}</td>
+                  <td className={`py-1.5 pr-3 text-right tabular-nums ${available(l) === 0 ? 'font-semibold text-red-600' : ''}`}>{available(l)}</td>
                   <td className="py-1.5 pr-3">
                     <input value={quantityOf(l)} onChange={(e) => edit(l.partId, { quantity: e.target.value })} inputMode="numeric" aria-label={`Quantity of ${l.code}`} aria-invalid={bad || undefined} className={`${inputClass} w-20! py-1! ${bad ? 'border-red-500!' : ''}`} />
                   </td>

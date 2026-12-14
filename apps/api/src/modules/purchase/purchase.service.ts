@@ -20,6 +20,7 @@ import { assertCan } from '../../lib/permissions.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { sourcePart } from '../inventory/branch-part.ts';
 import { applyMovement } from '../inventory/stock.ts';
 
 /**
@@ -258,6 +259,13 @@ export async function createManual(data: ManualPoData, actor: Actor) {
   });
 }
 
+async function centralStockByCode(centralId: string, codes: string[]) {
+  const held = await prisma.partStock.findMany({ where: { branchId: centralId, quantity: { gt: 0 }, part: { isActive: true, code: { in: codes } } }, select: { quantity: true, part: { select: { code: true } } } });
+  const most = new Map<string, number>();
+  for (const s of held) most.set(s.part.code, Math.max(most.get(s.part.code) ?? 0, s.quantity));
+  return most;
+}
+
 /** Part picker for a new order: shows the branch's stock next to what the warehouse can supply. */
 export async function searchParts(actor: Actor, search: string, requested?: string): Promise<PoPartSearchRowDto[]> {
   const branchId = orderingBranch(actor, requested);
@@ -274,9 +282,11 @@ export async function searchParts(actor: Actor, search: string, requested?: stri
     select: {
       id: true, code: true, name: true, color: true, costPrice: true, branchSalePrice: true,
       brand: { select: { name: true } }, deviceModel: { select: { name: true } },
-      stocks: { where: { branchId: { in: [branchId, store.id] } }, select: { branchId: true, quantity: true } },
+      stocks: { where: { branchId }, select: { branchId: true, quantity: true } },
     },
   });
+  // The Central Store holds its stock on its own copy of each part (same code).
+  const warehouse = await centralStockByCode(store.id, parts.map((p) => p.code));
   return parts.map((p) => ({
     partId: p.id,
     code: p.code,
@@ -285,7 +295,7 @@ export async function searchParts(actor: Actor, search: string, requested?: stri
     brand: p.brand?.name ?? null,
     model: p.deviceModel?.name ?? null,
     branchQty: p.stocks.find((s) => s.branchId === branchId)?.quantity ?? 0,
-    warehouseQty: p.stocks.find((s) => s.branchId === store.id)?.quantity ?? 0,
+    warehouseQty: warehouse.get(p.code) ?? 0,
     rate: p.branchSalePrice?.toNumber() ?? p.costPrice?.toNumber() ?? 0,
   }));
 }
@@ -414,14 +424,14 @@ export async function supply(data: SupplyCreateData, actor: Actor): Promise<Supp
 
     for (const line of data.lines) {
       const part = byId.get(line.partId);
-      if (!part || (part.branchId && part.branchId !== to.id)) {
-        throw HttpError.badRequest('Invalid request', { lines: ['A part is inactive or belongs to another branch'] });
-      }
+      if (!part) throw HttpError.badRequest('Invalid request', { lines: ['A part is inactive'] });
+      // An order names the branch's copy of the part; the stock leaves the Central Store's own copy.
+      const fromPartId = await sourcePart(tx, part.id, central.id, line.quantity);
       await tx.stockTransfer.create({
         data: { partId: part.id, fromBranchId: central.id, toBranchId: to.id, quantity: line.quantity, unitRate: line.rate, supplyId: challan.id, note: challanNumber, sentById: actor.sub },
       });
       try {
-        await applyMovement(tx, { partId: part.id, branchId: central.id, type: 'TRANSFER_OUT', quantity: -line.quantity, unitCost: line.rate, reference: `${challanNumber} to ${to.code}`, actorId: actor.sub });
+        await applyMovement(tx, { partId: fromPartId, branchId: central.id, type: 'TRANSFER_OUT', quantity: -line.quantity, unitCost: line.rate, reference: `${challanNumber} to ${to.code}`, actorId: actor.sub });
       } catch (err) {
         if (err instanceof HttpError) throw HttpError.conflict(`Not enough stock of ${part.code} in the Central Store`);
         throw err;
@@ -468,7 +478,8 @@ export async function overview(actor: Actor): Promise<CentralOverviewDto> {
     };
   };
   const centralStocks = new Map(stocks.filter((s) => s.branchId === central.id).map((s) => [s.partId, s.quantity]));
-  const outOfStockCount = parts.filter((p) => (centralStocks.get(p.id) ?? 0) <= 0).length;
+  // Only the Central Store's own list: other branches' copies of a part are never stocked here.
+  const outOfStockCount = parts.filter((p) => (p.branchId === null || p.branchId === central.id) && (centralStocks.get(p.id) ?? 0) <= 0).length;
   const branchRows = branches.map((b) => ({
     ...b,
     ...summary(b.id),

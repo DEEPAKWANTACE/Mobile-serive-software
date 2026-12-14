@@ -19,6 +19,7 @@ import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { pageArgs, toPage } from '../../lib/pagination.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { partFilterOf } from '../parts/parts.service.ts';
+import { arrivalPart, ownCopy, sourcePart } from './branch-part.ts';
 import { applyMovement } from './stock.ts';
 import { notifyWaitingJobsForPart } from './spare-notify.ts';
 
@@ -161,6 +162,7 @@ async function loadSent(id: string) {
       quantity: true,
       fromBranchId: true,
       toBranchId: true,
+      supplyId: true,
       supply: { select: { purchaseOrderId: true } },
       fromBranch: { select: { code: true } },
       toBranch: { select: { code: true } },
@@ -197,8 +199,15 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
       },
     });
     if (!count) throw HttpError.conflict('This transfer was already received or cancelled');
+    // Arriving stock goes on the receiver's own copy of the part. Cancelled stock goes back where it came from: a
+    // challan line names the branch's part (as on its order), although it left the Central Store's copy.
+    const partId = receiving
+      ? await arrivalPart(tx, t.partId, t.toBranchId)
+      : t.supplyId
+        ? ((await ownCopy(tx, t.partId, t.fromBranchId)) ?? t.partId)
+        : t.partId;
     const m = await applyMovement(tx, {
-      partId: t.partId,
+      partId,
       branchId: receiving ? t.toBranchId : t.fromBranchId,
       type: 'TRANSFER_IN',
       quantity: counted,
@@ -206,7 +215,7 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
       actorId: actor.sub,
     });
     if (receiving && counted > 0) {
-      await notifyWaitingJobsForPart(tx, t.toBranchId, t.partId, `${t.part.code} – ${t.part.name}`);
+      await notifyWaitingJobsForPart(tx, t.toBranchId, partId, `${t.part.code} – ${t.part.name}`);
     }
     if (receiving && t.supply?.purchaseOrderId) {
       const poId = t.supply.purchaseOrderId;
@@ -305,13 +314,14 @@ export async function dispatchApproved(id: string, actor: Actor) {
     assertStore(actor, t.fromBranchId);
   }
   return prisma.$transaction(async (tx) => {
-    const row = await tx.stockTransfer.update({
-      where: { id },
-      data: { status: 'SENT', sentById: actor.sub, sentAt: new Date() },
-      select,
-    });
+    // The request names the asking branch's part; the stock leaves our own copy of it.
+    const partId = await sourcePart(tx, t.partId, t.fromBranchId, t.quantity);
+    // Status checked again here, so two people pressing "Send" cannot send it twice.
+    const { count } = await tx.stockTransfer.updateMany({ where: { id, status: 'APPROVED' }, data: { status: 'SENT', partId, sentById: actor.sub, sentAt: new Date() } });
+    if (!count) throw HttpError.conflict('This transfer was already sent');
+    const row = await tx.stockTransfer.findUniqueOrThrow({ where: { id }, select });
     await applyMovement(tx, {
-      partId: t.partId,
+      partId,
       branchId: t.fromBranchId,
       type: 'TRANSFER_OUT',
       quantity: -t.quantity,

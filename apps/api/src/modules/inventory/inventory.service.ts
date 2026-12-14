@@ -36,6 +36,7 @@ import { jobPartSelect, toJobPartDto } from './job-part.ts';
 import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
+import { branchPartsWhere } from './branch-part.ts';
 import { branchStock, partFilterOf } from '../parts/parts.service.ts';
 import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
@@ -73,7 +74,7 @@ export async function stock(query: StockListQuery, actor: Actor) {
   const where: Prisma.PartWhereInput = {
     isActive: true,
     AND: [
-      { OR: [{ branchId }, { branchId: null, hiddenIn: { none: { branchId } } }, { stocks: { some: { branchId, quantity: { not: 0 } } } }] },
+      branchPartsWhere(branchId),
       ...(query.search ? [{ OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }] : []),
     ],
   };
@@ -625,7 +626,7 @@ export async function branchDashboard(branchIdParam: string | undefined, actor: 
 
   const [parts, stocks, pendingTransfers, todayReceivedMovements, todayIssuedMovements, pendingSpares, recentTransfers] = await Promise.all([
     prisma.part.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...branchPartsWhere(branchId) },
       select: {
         id: true,
         code: true,
