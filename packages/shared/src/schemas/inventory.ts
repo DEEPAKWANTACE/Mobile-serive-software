@@ -226,7 +226,7 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
 };
 
 /** Search, part and date filters shared by the Stock Ledger and Stock Transfers pages. */
-const stockLogQuerySchema = listQuerySchema.omit({ isActive: true }).extend({
+export const stockLogQuerySchema = listQuerySchema.omit({ isActive: true }).extend({
   branchId: z.uuid().optional(),
   brandId: queryList(z.uuid()),
   deviceModelId: queryList(z.uuid()),

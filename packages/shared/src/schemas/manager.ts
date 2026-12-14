@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
 import { queryList } from './common.js';
+import { stockLogQuerySchema } from './inventory.js';
 import { JOB_STATUSES } from './jobs.js';
 
 /** Branch Manager insight reports (read-only; Super Admin can look at any branch). */
@@ -225,6 +226,18 @@ export const PO_STAGE_LABELS = {
   CLOSED: 'Closed short',
 } as const;
 export type PoStage = keyof typeof PO_STAGE_LABELS;
+/**
+ * Tabs of the Purchase Orders page: `new` waits for the Central Store's answer, `supply` still has parts to send,
+ * `transit` has parts on the way, `open` is everything sent and not finished.
+ */
+export const PO_VIEWS = ['open', 'new', 'supply', 'transit', 'unavailable', 'draft', 'done', 'all'] as const;
+export type PoView = (typeof PO_VIEWS)[number];
+export const poPageQuerySchema = stockLogQuerySchema.extend({ view: z.enum(PO_VIEWS).default('open') });
+export type PoPageQuery = z.output<typeof poPageQuerySchema>;
+export type PoPageDto = { items: PurchaseOrderDto[]; total: number; page: number; pageSize: number; counts: Record<PoView, number> };
+/** Code of an order line typed as free text on a job: it has no catalogue part, so nothing can be dispatched for it. */
+export const PO_TYPED_CODE = 'REQ';
+
 export type PoProgressDto = { partId: string; ordered: number; supplied: number; received: number; pending: number };
 
 export const poRemarkSchema = z.object({

@@ -370,6 +370,8 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
 .pl-log .pl-act { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 .pl-log .pl-act:not(:empty) { margin-top: 0.35rem; }
 .pl-day { padding: 0.5rem 1rem; border-bottom: 1px solid var(--app-line); background: var(--app-bg-2); color: var(--app-muted); font-size: 0.8rem; font-weight: 600; }
+/* Order details, opened under its row. */
+.pl-detail { padding: 0.9rem 1rem 1.1rem; border-bottom: 1px solid var(--app-line); background: color-mix(in srgb, var(--app-signal) 5%, transparent); box-shadow: inset 3px 0 0 var(--app-signal); }
 /* Colours of one part, opened under its row. */
 .pl-group { background: color-mix(in srgb, var(--app-signal) 5%, transparent); box-shadow: inset 3px 0 0 var(--app-signal); }
 .pl-act { grid-area: act; display: flex; flex-direction: column; gap: 0.15rem; }

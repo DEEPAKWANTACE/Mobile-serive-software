@@ -19,6 +19,7 @@ import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { pageArgs, toPage } from '../../lib/pagination.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { partFilterOf } from '../parts/parts.service.ts';
+import { fullyReceived } from '../purchase/purchase.service.ts';
 import { arrivalPart, ownCopy, sourcePart } from './branch-part.ts';
 import { applyMovement } from './stock.ts';
 import { notifyWaitingJobsForPart } from './spare-notify.ts';
@@ -221,7 +222,8 @@ async function close(id: string, status: 'RECEIVED' | 'CANCELLED', actor: Actor,
       const poId = t.supply.purchaseOrderId;
       const po = await tx.purchaseOrder.findUnique({ where: { id: poId }, select: { status: true } });
       if (po && !['REJECTED', 'CLOSED'].includes(po.status)) {
-        const nextPoStatus = discrepancy ? 'PARTIALLY_RECEIVED' : 'RECEIVED';
+        // The order is finished only when everything ordered has arrived; otherwise the rest can still be supplied.
+        const nextPoStatus = (await fullyReceived(poId, tx)) ? 'RECEIVED' : 'PARTIALLY_RECEIVED';
         await tx.purchaseOrder.update({ where: { id: poId }, data: { status: nextPoStatus } });
         await tx.poStatusHistory.create({
           data: {

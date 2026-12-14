@@ -463,7 +463,7 @@ function PoTab({ branchId }: { branchId: string }) {
         </div>
         <DataTable columns={columns} rows={rows} rowKey={(r) => r.partId} isLoading={q.isLoading} emptyMessage="Nothing new to order in this period" />
       </Card>
-      <Card title="Saved purchase orders" actions={<Link to="/store/purchase-orders?tab=all" className="text-sm text-brand-600 hover:underline">Track supply →</Link>}>
+      <Card title="Saved purchase orders" actions={<Link to="/store/purchase-orders?view=all" className="text-sm text-brand-600 hover:underline">Track supply →</Link>}>
         {(saved.data ?? []).length === 0 ? (
           <p className="text-sm text-slate-500">No purchase orders yet.</p>
         ) : (

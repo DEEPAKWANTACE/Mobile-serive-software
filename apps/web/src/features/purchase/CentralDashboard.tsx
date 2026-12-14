@@ -22,7 +22,7 @@ export function CentralDashboard() {
     { header: 'Units', className: 'text-right', cell: (b) => b.units },
     { header: 'Stock value', className: 'text-right', cell: (b) => formatCurrency(b.value) },
     { header: 'Low stock', className: 'text-right', cell: (b) => <span className={b.low ? 'font-semibold text-red-600' : ''}>{b.low}</span> },
-    { header: 'Open orders', className: 'text-right', cell: (b) => (b.openOrders ? <Link to={`/store/purchase-orders?tab=open&branchId=${b.id}`} className="font-semibold text-brand-600 hover:underline">{b.openOrders}</Link> : 0) },
+    { header: 'Open orders', className: 'text-right', cell: (b) => (b.openOrders ? <Link to={`/store/purchase-orders?view=open&branchId=${b.id}`} className="font-semibold text-brand-600 hover:underline">{b.openOrders}</Link> : 0) },
     { header: 'On the way', className: 'text-right', cell: (b) => b.inTransit },
     {
       header: '',
@@ -40,8 +40,8 @@ export function CentralDashboard() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Pending PO" value={d?.newOrders} to="/store/purchase-orders?tab=new" tone={d?.newOrders ? 'info' : 'default'} icon={Inbox} hint="View Details →" />
-        <StatCard label="Pending Stock Dispatch" value={d?.ordersToSupply} to="/store/purchase-orders?tab=supply" tone="warning" icon={Truck} hint="View Details →" />
+        <StatCard label="Pending PO" value={d?.newOrders} to="/store/purchase-orders?view=new" tone={d?.newOrders ? 'info' : 'default'} icon={Inbox} hint="View Details →" />
+        <StatCard label="Pending Stock Dispatch" value={d?.ordersToSupply} to="/store/purchase-orders?view=supply" tone="warning" icon={Truck} hint="View Details →" />
         <StatCard label="Branch Wise Low Stock Alert" value={d?.branchLowStockAlerts} to="/store/reports" tone={d?.branchLowStockAlerts ? 'critical' : 'default'} icon={AlertTriangle} hint="View Details →" />
       </div>
 

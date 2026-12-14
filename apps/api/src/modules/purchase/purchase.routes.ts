@@ -3,7 +3,7 @@ import {
   idParamSchema,
   manualPoSchema,
   poDecisionSchema,
-  poListQuerySchema,
+  poPageQuerySchema,
   poPartSearchQuerySchema,
   poRemarkSchema,
   purchaseBillCreateSchema,
@@ -12,6 +12,7 @@ import {
   supplierUpdateSchema,
   supplyCreateSchema,
   supplyListQuerySchema,
+  type PoPageQuery,
   type SupplyListQuery,
 } from '@msm/shared';
 import { actorOf } from '../../lib/request-context.ts';
@@ -25,8 +26,8 @@ const supplier = authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER);
 const everyone = authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER, ROLES.CENTRAL_STOREKEEPER);
 
 export const purchaseOrderRoutes = Router();
-purchaseOrderRoutes.get('/', everyone, validate({ query: poListQuerySchema }), async (req, res) => {
-  res.json(await service.list(actorOf(req), (res.locals.query as { branchId?: string }).branchId));
+purchaseOrderRoutes.get('/page', everyone, validate({ query: poPageQuerySchema }), async (req, res) => {
+  res.json(await service.pageOfOrders(res.locals.query as PoPageQuery, actorOf(req)));
 });
 purchaseOrderRoutes.get('/parts', branchSide, validate({ query: poPartSearchQuerySchema }), async (req, res) => {
   const q = res.locals.query as { search: string; branchId?: string };

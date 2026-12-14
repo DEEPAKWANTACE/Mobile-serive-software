@@ -1,20 +1,24 @@
 import {
+  PO_VIEWS,
   roundMoney,
   ROLES,
   type CentralOverviewDto,
   type ManualPoData,
+  type PoPageDto,
+  type PoPageQuery,
   type PoProgressDto,
   type PoPartSearchRowDto,
   type PoRemarkData,
   type PoRowDto,
   type PoStage,
+  type PoView,
   type PurchaseOrderDto,
   type SupplyCreateData,
   type SupplyDto,
   type SupplyListQuery,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
-import { businessRange, businessToday } from '../../lib/business-date.ts';
+import { businessRange, businessToday, optionalBusinessRange } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { assertCan } from '../../lib/permissions.ts';
 import { prisma } from '../../lib/prisma.ts';
@@ -22,6 +26,7 @@ import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { sourcePart } from '../inventory/branch-part.ts';
 import { applyMovement } from '../inventory/stock.ts';
+import { partFilterOf } from '../parts/parts.service.ts';
 
 /**
  * Branch purchase orders and the Central Store that supplies them. A dispatch is a supply challan whose lines
@@ -140,10 +145,11 @@ type PoRecord = Prisma.PurchaseOrderGetPayload<{ select: typeof poSelect }>;
 /** A short receipt puts the missing quantity back on the pending list; a cancelled line was never supplied. */
 function progressOf(lines: PoRowDto[], supplies: SupplyDto[]): PoProgressDto[] {
   const sent = supplies.flatMap((s) => s.lines).filter((l) => l.status !== 'CANCELLED');
+  const counted = (l: SupplyDto['lines'][number]) => l.status === 'RECEIVED' || l.status === 'PARTIALLY_RECEIVED';
   return lines.map((line) => {
     const mine = sent.filter((l) => l.partId === line.partId);
-    const supplied = mine.reduce((n, l) => n + (l.status === 'RECEIVED' ? (l.receivedQuantity ?? l.quantity) : l.quantity), 0);
-    const received = mine.reduce((n, l) => n + (l.status === 'RECEIVED' ? (l.receivedQuantity ?? l.quantity) : 0), 0);
+    const supplied = mine.reduce((n, l) => n + (counted(l) ? (l.receivedQuantity ?? l.quantity) : l.quantity), 0);
+    const received = mine.reduce((n, l) => n + (counted(l) ? (l.receivedQuantity ?? l.quantity) : 0), 0);
     return { partId: line.partId, ordered: line.quantity, supplied, received, pending: Math.max(0, line.quantity - supplied) };
   });
 }
@@ -206,13 +212,64 @@ export function toPoDto(r: PoRecord): PurchaseOrderDto {
   };
 }
 
-/** Branches see their own orders; the Central Store sees every order that has been sent to it. */
-export async function list(actor: Actor, requested?: string): Promise<PurchaseOrderDto[]> {
-  const where: Prisma.PurchaseOrderWhereInput = seesAllOrders(actor)
-    ? { ...(requested && { branchId: requested }), ...(isCentral(actor) && { status: { not: 'DRAFT' } }) }
-    : { branchId: orderingBranch(actor) };
-  const rows = await prisma.purchaseOrder.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200, select: poSelect });
-  return rows.map(toPoDto);
+/** Which tabs of the Purchase Orders page an order belongs to. */
+function poViews(po: PurchaseOrderDto): PoView[] {
+  if (po.stage === 'DRAFT') return ['draft', 'all'];
+  const pending = po.progress.some((p) => p.pending > 0);
+  const onTheWay = po.supplies.some((s) => s.lines.some((l) => l.status === 'SENT'));
+  // Received short and settled since: nothing left to send or to count.
+  const finished = ['COMPLETED', 'REJECTED', 'CLOSED'].includes(po.stage) || (po.stage === 'PARTIALLY_RECEIVED' && !pending && !onTheWay);
+  return [
+    ...(onTheWay ? (['transit'] as const) : []),
+    ...(finished ? (['done'] as const) : (['open'] as const)),
+    ...(po.stage === 'SENT' ? (['new'] as const) : []),
+    ...(po.stage === 'UNAVAILABLE' ? (['unavailable'] as const) : []),
+    ...(!finished && pending && ['ACCEPTED', 'PART_SUPPLIED', 'PARTIALLY_RECEIVED'].includes(po.stage) ? (['supply'] as const) : []),
+    'all',
+  ];
+}
+
+/**
+ * Purchase Orders page: search, filters, tabs with counts. Branches see their own orders; the Central Store sees every
+ * order that has been sent to it. Where an order stands is worked out from its supplies.
+ */
+export async function pageOfOrders(query: PoPageQuery, actor: Actor): Promise<PoPageDto> {
+  const range = optionalBusinessRange(query.from, query.to);
+  const [rows, partFilter] = await Promise.all([
+    prisma.purchaseOrder.findMany({
+      where: {
+        ...(seesAllOrders(actor) ? { ...(query.branchId && { branchId: query.branchId }), ...(isCentral(actor) && { status: { not: 'DRAFT' } }) } : { branchId: orderingBranch(actor) }),
+        ...(range && { createdAt: range }),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+      select: poSelect,
+    }),
+    partFilterOf({ ...query, search: undefined }),
+  ]);
+  const parts = partFilter && new Set((await prisma.part.findMany({ where: partFilter, select: { id: true } })).map((p) => p.id));
+  const words = query.search?.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
+  const orders = rows
+    .map(toPoDto)
+    .filter((po) => {
+      if (parts && !po.lines.some((l) => parts.has(l.partId))) return false;
+      if (!words.length) return true;
+      const text = [po.poNumber, po.branchName, po.branchCode, po.note, po.createdBy, po.job?.jobNumber, po.job?.device, ...po.supplies.map((s) => s.challanNumber), ...po.lines.flatMap((l) => [l.partCode, l.product, l.brand, l.model, l.color, l.category, l.subcategory])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return words.every((w) => text.includes(w));
+    })
+    .map((po) => ({ po, views: poViews(po) }));
+  const counts = Object.fromEntries(PO_VIEWS.map((v) => [v, orders.filter((o) => o.views.includes(v)).length])) as PoPageDto['counts'];
+  const matching = orders.filter((o) => o.views.includes(query.view));
+  const page = Math.min(query.page, Math.max(1, Math.ceil(matching.length / query.pageSize)));
+  return { items: matching.slice((page - 1) * query.pageSize, page * query.pageSize).map((o) => o.po), total: matching.length, page, pageSize: query.pageSize, counts };
+}
+
+/** Has the branch counted in everything it ordered? Decides whether a receipt finishes the order. */
+export async function fullyReceived(id: string, tx: Prisma.TransactionClient) {
+  return (await loadPo(id, tx)).progress.every((p) => p.received >= p.ordered);
 }
 
 async function loadPo(id: string, db: Prisma.TransactionClient = prisma) {
@@ -372,8 +429,8 @@ export async function reject(id: string, reason: string, actor: Actor) {
 export async function closeShort(id: string, reason: string, actor: Actor) {
   assertSupplier(actor);
   await prisma.$transaction(async (tx) => {
-    const { count } = await tx.purchaseOrder.updateMany({ where: { id, status: 'ACCEPTED' }, data: { status: 'CLOSED', centralNote: reason, decidedAt: new Date() } });
-    if (!count) throw HttpError.conflict('Only an accepted purchase order can be closed short');
+    const { count } = await tx.purchaseOrder.updateMany({ where: { id, status: { in: ['ACCEPTED', 'DISPATCHED', 'PARTIALLY_RECEIVED'] } }, data: { status: 'CLOSED', centralNote: reason, decidedAt: new Date() } });
+    if (!count) throw HttpError.conflict('Only an order that is being supplied can be closed short');
     const po = await loadPo(id, tx);
     if (po.progress.every((p) => p.pending === 0)) throw HttpError.conflict('Nothing is pending on this order');
     await recordAudit({ actorId: actor.sub, action: 'po.closed_short', entityType: 'purchase_order', entityId: id, branchId: po.branchId, metadata: { poNumber: po.poNumber, reason }, ip: actor.ip }, tx);
