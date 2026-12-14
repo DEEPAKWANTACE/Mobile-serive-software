@@ -349,3 +349,30 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
   .nav-item.is-active .nav-icon { animation: none; }
   .nav-item:hover:not(.is-active), .nav-item:active { transform: none; }
 }
+
+/* Parts Catalogue list: cards on phones, two-line rows on tablets, one-line rows when there is room. Sized by the
+   list itself (container), because the sidebar takes a share of the screen. `.pl-view` = look-up only (no ticks or
+   buttons). */
+.pl { container: pl / inline-size; }
+.pl-row, .pl-head { display: grid; column-gap: 0.75rem; row-gap: 0.7rem; padding: 0.9rem 0.85rem; border-bottom: 1px solid var(--app-line); }
+.pl-row { grid-template: "chk prod act" auto "stock stock stock" auto "price price price" auto / 1.25rem minmax(0, 1fr) auto; transition: background-color 150ms; }
+.pl-row:hover { background: color-mix(in srgb, var(--app-signal) 4%, transparent); }
+.pl-row[data-checked] { background: color-mix(in srgb, var(--app-signal) 11%, transparent); }
+.pl-row.pl-view { grid-template: "prod price" auto "stock stock" auto / minmax(0, 1fr) auto; }
+.pl-head { grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; padding-block: 0.65rem; background: var(--app-bg-2); color: var(--app-muted); font-size: 0.8rem; }
+.pl-head.pl-view, .pl-wide { display: none; }
+.pl-act { grid-area: act; display: flex; flex-direction: column; gap: 0.15rem; }
+@container pl (min-width: 40rem) {
+  .pl-row { grid-template: "chk prod price act" auto "chk stock price act" auto / 1.25rem minmax(0, 1fr) 19.5rem auto; column-gap: 1.1rem; row-gap: 0.5rem; padding: 0.9rem 1rem; align-items: center; }
+  .pl-row.pl-view { grid-template: "prod stock price" auto / minmax(0, 1fr) auto 7rem; }
+  .pl-head { column-gap: 1.1rem; padding-inline: 1rem; }
+}
+@container pl (min-width: 62rem) {
+  .pl-row { grid-template: "chk prod cat stock price act" auto / 1.25rem minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 19.5rem 4.2rem; padding-block: 0.75rem; }
+  .pl-head { grid-template-columns: 1.25rem minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 19.5rem 4.2rem; }
+  .pl-row.pl-view { grid-template: "prod cat stock price" auto / minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 8rem; }
+  .pl-head.pl-view { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 9.5rem 8rem; }
+  .pl-narrow { display: none; }
+  .pl-wide { display: block; }
+  .pl-act { flex-direction: row; }
+}

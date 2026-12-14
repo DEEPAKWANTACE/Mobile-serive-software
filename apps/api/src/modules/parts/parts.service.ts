@@ -1,4 +1,4 @@
-import { linkKey, parseLink, ROLES, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
+import { linkKey, parseLink, ROLES, type PartCatalogueDto, type PartCatalogueQuery, type PartCatalogueView, type PartCategoryLink, type PartFitData, type PartCreateData, type PartDto, type PartListQuery, type PartLookupDto, type PartUpdateData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { contains, pageArgs, toPage } from '../../lib/pagination.ts';
@@ -76,7 +76,8 @@ export async function list(query: PartListQuery, actor: Actor) {
     ...notHiddenIn(hidingBranch(actor, query), query.hidden),
     isActive: query.isActive,
     ...fitsFilter(query),
-    ...(query.search && { OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }),
+    // Under AND: the branch scope above is an OR too, and a second OR would replace it.
+    ...(query.search && { AND: [{ OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }] }),
   };
   const [rows, total] = await prisma.$transaction([
     prisma.part.findMany({ where, select: partSelect, orderBy: { code: 'asc' }, ...pageArgs(query) }),
@@ -315,14 +316,17 @@ export async function ccoCatalogStock(query: PartListQuery, actor: Actor) {
     ...notHiddenIn(hidingBranch(actor, query), query.hidden),
     isActive: manages && query.isActive !== undefined ? query.isActive : true,
     ...fitsFilter(query),
+    // Under AND: the branch scope above is an OR too, and a second OR would replace it.
     ...(query.search && {
-      OR: [
-        { code: contains(query.search) },
-        { name: contains(query.search) },
-        { category: contains(query.search) },
-        { subcategory: contains(query.search) },
-        { color: contains(query.search) },
-      ],
+      AND: [{
+        OR: [
+          { code: contains(query.search) },
+          { name: contains(query.search) },
+          { category: contains(query.search) },
+          { subcategory: contains(query.search) },
+          { color: contains(query.search) },
+        ],
+      }],
     }),
   };
   const [rows, total] = await prisma.$transaction([
@@ -346,4 +350,94 @@ export async function ccoCatalogStock(query: PartListQuery, actor: Actor) {
     total,
     query,
   );
+}
+
+const byText = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+const sameName = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+
+/**
+ * Parts Catalogue page: search, filters, status tabs with their counts, and sorting (also by the branch's stock, which
+ * SQL cannot compare with each part's alert level here). All matching parts are read slim, then one page in full.
+ */
+export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promise<PartCatalogueDto> {
+  const branchId = actor.branchId ?? query.branchId ?? null;
+  const manages = CATALOGUE_MANAGERS.includes(actor.role);
+  const hides = !!actor.branchId && (actor.role === ROLES.BRANCH_MANAGER || actor.role === ROLES.STOREKEEPER);
+  // Every word must match somewhere, so "y20 battery" finds batteries that fit a Y20.
+  const words = query.search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
+  const where: Prisma.PartWhereInput = {
+    AND: [
+      catalogWhere(actor, { ...query, scope: 'effective' }),
+      fitsFilter(query),
+      ...(manages ? [] : [{ isActive: true }]),
+      { sellingPrice: { gte: query.minPrice, lte: query.maxPrice } },
+      ...words.map((w): Prisma.PartWhereInput => ({
+        OR: [
+          { code: contains(w) },
+          { name: contains(w) },
+          { color: contains(w) },
+          { category: contains(w) },
+          { subcategory: contains(w) },
+          { fits: { some: { OR: [{ brand: { name: contains(w) } }, { deviceModel: { name: contains(w) } }] } } },
+        ],
+      })),
+    ],
+  };
+  const [slim, stocks, hiddenRows] = await Promise.all([
+    prisma.part.findMany({
+      where,
+      select: { id: true, code: true, name: true, color: true, isActive: true, categories: true, reorderLevel: true, sellingPrice: true, costPrice: true, createdAt: true },
+    }),
+    branchId ? prisma.partStock.findMany({ where: { branchId }, select: { partId: true, quantity: true } }) : [],
+    branchId ? prisma.branchHiddenPart.findMany({ where: { branchId }, select: { partId: true } }) : [],
+  ]);
+  const stockOf = new Map(stocks.map((s) => [s.partId, s.quantity]));
+  const hidden = new Set(hiddenRows.map((h) => h.partId));
+  const wanted = query.links?.map(parseLink) ?? [];
+  const rows = slim
+    .filter((p) => !wanted.length || p.categories.map(parseLink).some((l) => wanted.some((w) => sameName(w.category, l.category) && (!w.subcategory || sameName(w.subcategory, l.subcategory)))))
+    .map((p) => ({ ...p, price: p.sellingPrice.toNumber(), stock: stockOf.get(p.id) ?? 0, hidden: hidden.has(p.id), listed: p.isActive && !hidden.has(p.id) }));
+  type SlimRow = (typeof rows)[number];
+
+  const tabs: Partial<Record<PartCatalogueView, (p: SlimRow) => boolean>> = {
+    all: (p) => p.listed,
+    ...(branchId && {
+      in: (p: SlimRow) => p.listed && p.stock > 0,
+      low: (p: SlimRow) => p.listed && p.stock > 0 && p.stock <= p.reorderLevel,
+      out: (p: SlimRow) => p.listed && p.stock <= 0,
+    }),
+    ...(manages && {
+      nocat: (p: SlimRow) => p.listed && !p.categories.length,
+      nocost: (p: SlimRow) => p.listed && p.costPrice === null,
+      inactive: (p: SlimRow) => !p.isActive && !p.hidden,
+    }),
+    ...(hides && { hidden: (p: SlimRow) => p.isActive && p.hidden }),
+  };
+  const counts = Object.fromEntries(Object.entries(tabs).map(([k, test]) => [k, rows.filter(test).length])) as PartCatalogueDto['counts'];
+
+  const byName = (a: SlimRow, b: SlimRow) => byText(a.name, b.name) || byText(a.color ?? '', b.color ?? '') || byText(a.code, b.code);
+  const order: Record<PartCatalogueQuery['sort'], (a: SlimRow, b: SlimRow) => number> = {
+    name: byName,
+    code: (a, b) => byText(a.code, b.code),
+    recent: (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || byName(a, b),
+    stock: (a, b) => a.stock - b.stock || byName(a, b),
+    'stock-desc': (a, b) => b.stock - a.stock || byName(a, b),
+    price: (a, b) => a.price - b.price || byName(a, b),
+    'price-desc': (a, b) => b.price - a.price || byName(a, b),
+  };
+  const matching = rows.filter(tabs[query.view] ?? tabs.all!).sort(order[query.sort]);
+  // A page that no longer exists (filters changed, parts removed) falls back to the last one.
+  const page = Math.min(query.page, Math.max(1, Math.ceil(matching.length / query.pageSize)));
+  const ids = matching.slice((page - 1) * query.pageSize, page * query.pageSize).map((p) => p.id);
+  const full = new Map((ids.length ? await prisma.part.findMany({ where: { id: { in: ids } }, select: partSelect }) : []).map((r) => [r.id, r]));
+  return {
+    items: ids.flatMap((id) => {
+      const r = full.get(id);
+      return r ? [{ ...toPartDto(r), ...(!manages && { costPrice: null, branchSalePrice: null }), stock: branchId ? (stockOf.get(id) ?? 0) : null }] : [];
+    }),
+    total: matching.length,
+    page,
+    pageSize: query.pageSize,
+    counts,
+  };
 }

@@ -57,6 +57,9 @@ export type BillPreviewDto = {
   loanerPending: string | null;
 };
 
+/** Where a billed spare part sits in the catalogue (blank parts are null). */
+export type InvoicePartDto = { category: string | null; subcategory: string | null; brand: string | null; model: string | null };
+
 export type InvoiceDto = {
   id: string;
   invoiceNumber: string;
@@ -65,7 +68,8 @@ export type InvoiceDto = {
   discount: number;
   discountReason: string | null;
   total: number;
-  lines: { description: string; partCode: string | null; warranty: string | null; amount: number }[];
+  /** `part` is null for a charge that is not a spare part. */
+  lines: { description: string; partCode: string | null; warranty: string | null; amount: number; part: InvoicePartDto | null }[];
   payments: { kind: 'ADVANCE' | 'FINAL' | 'REFUND'; mode: PaymentMode; amount: number; reference: string | null; createdAt: string }[];
   createdBy: { name: string };
   job: {

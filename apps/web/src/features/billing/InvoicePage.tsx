@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { RWR_REASON_LABELS, type InvoiceDto, type RwrReason } from '@msm/shared';
+import { RWR_REASON_LABELS, type InvoiceDto, type InvoicePartDto, type RwrReason } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api-client';
 import { amountInWords } from '@/lib/format';
@@ -144,7 +144,7 @@ export function InvoicePage() {
   const blue = 'bg-black text-white';
   /** Item-table cell: only vertical rules, like the paper bill. */
   const col = 'border-x border-black px-1.5';
-  const lines = inv.lines.length ? inv.lines : [{ description: 'No charge', partCode: null, warranty: null, amount: 0 }];
+  const lines = inv.lines.length ? inv.lines : [{ description: 'No charge', partCode: null, warranty: null, amount: 0, part: null }];
   const field = (label: string, value: string, mono = false) => (
     <tr>
       <td className="pr-1 align-top whitespace-nowrap">{label}</td>
@@ -228,6 +228,7 @@ export function InvoicePage() {
                 <td className={`${col} pt-1 break-words`}>
                   {l.description}
                   {l.partCode && <span className="ml-1 font-mono text-[11px]">({l.partCode})</span>}
+                  {l.part && <PartDetails part={l.part} />}
                 </td>
                 <td className={`${col} pt-1 text-right`}>{l.warranty ?? ''}</td>
                 <td className={`${col} border-r-0 pt-1 text-right`}>{money(l.amount)}</td>
@@ -309,6 +310,24 @@ export function InvoicePage() {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Category, sub-category, brand and model of a billed spare part, in small print under its name. */
+function PartDetails({ part }: { part: InvoicePartDto }) {
+  const details = [
+    ['Category', part.category],
+    ['Sub-category', part.subcategory],
+    ['Brand', part.brand],
+    ['Model', part.model],
+  ].filter(([, value]) => value);
+  if (!details.length) return null;
+  return (
+    <div className="text-[11px] leading-tight print:text-[8px]">
+      {details.map(([label, value], i) => (
+        <span key={label}>{i > 0 && ' | '}{label}: <b>{value}</b></span>
+      ))}
     </div>
   );
 }

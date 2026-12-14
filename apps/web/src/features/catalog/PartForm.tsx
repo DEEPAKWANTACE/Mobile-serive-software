@@ -100,13 +100,9 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
       },
     ),
   );
-  const onSubmit = (e: React.FormEvent) => {
-    setPending('save');
-    return submit(false)(e);
-  };
-  const onSaveAndAdd = () => {
-    setPending('add-another');
-    void submit(true)();
+  const saveAs = (again: boolean) => (e?: React.FormEvent) => {
+    setPending(again ? 'add-another' : 'save');
+    return submit(again)(e);
   };
 
   const removeLink = (i: number) => setLinks((cur) => cur.filter((_, j) => j !== i));
@@ -114,7 +110,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
   const fitNames = (i: number) => ({ brand: i ? `Brand ${i + 1}` : 'Brand', model: i ? `Model ${i + 1}` : 'Model' });
 
   return (
-    <form onSubmit={onSubmit} className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-3">
+    <form onSubmit={saveAs(!part)} className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-3">
       <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number; change it if you like'}>
         <input {...register('code')} className={`${inputClass} font-mono uppercase`} placeholder={nextCode.isLoading ? 'Loading…' : 'Auto'} />
       </Field>
@@ -181,7 +177,13 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
         <input {...register('reorderLevel')} type="number" min={0} className={inputClass} />
       </Field>
       <div className="sm:col-span-3">
-        <FormActions onCancel={onDone} loading={save.isPending} pending={pending} onSaveAndAdd={part ? undefined : onSaveAndAdd} />
+        <FormActions
+          onCancel={onDone}
+          loading={save.isPending}
+          pending={pending}
+          // New part: Enter on the last field saves it and starts the next one for the same category and phone.
+          enterAddsAnother={part ? undefined : { onSave: () => void saveAs(false)(), hint: 'Add another keeps the same category, sub-category, brand and model' }}
+        />
       </div>
     </form>
   );

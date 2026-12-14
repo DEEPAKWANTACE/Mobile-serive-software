@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
 import { queryList } from './common.js';
+import { linkListQuery } from './inventory.js';
 import { PAYMENT_MODES, type PaymentMode } from './jobs.js';
 
 export const REPORT_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS];
@@ -184,9 +185,6 @@ export const FINANCIAL_INVENTORY_REPORT_ROLES: readonly Role[] = [
   ROLES.BRANCH_MANAGER,
 ];
 
-/** Separates the entries of the report's `links` filter (category names may contain commas). */
-export const LINK_LIST_SEP = '\u001e';
-
 export const inventoryReportQuerySchema = z.object({
   from: businessDate.optional(),
   to: businessDate.optional(),
@@ -197,11 +195,7 @@ export const inventoryReportQuerySchema = z.object({
   partId: z.uuid().optional(),
   color: z.string().trim().max(50).optional(),
   /** Categories / subcategories as `linkKey`s joined by LINK_LIST_SEP; a category alone takes in all its subcategories. */
-  links: z
-    .string()
-    .max(20_000)
-    .transform((v) => v.split(LINK_LIST_SEP).filter(Boolean))
-    .optional(),
+  links: linkListQuery,
   nonMovingDays: z.coerce.number().int().min(7).max(365).default(30),
 });
 export type InventoryReportQuery = z.output<typeof inventoryReportQuerySchema>;

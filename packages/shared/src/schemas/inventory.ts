@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { priceAmount } from './catalog.js';
-import { listQuerySchema, optionalText, queryBoolean, queryList } from './common.js';
+import { listQuerySchema, optionalText, queryBoolean, queryList, type Paginated } from './common.js';
 
 /** Roles that run a branch store (receive, adjust, issue parts). */
 export const STORE_ROLES: readonly Role[] = [ROLES.STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER];
@@ -25,6 +25,15 @@ export const parseLink = (s: string): PartCategoryLink => {
 };
 /** "Combo › Vivo Combo" for display. */
 export const linkLabel = (l: PartCategoryLink) => (l.subcategory ? `${l.category} › ${l.subcategory}` : l.category);
+
+/** Separates the entries of a `links` filter (category names may contain commas). */
+export const LINK_LIST_SEP = '\u001e';
+/** Categories / subcategories as `linkKey`s joined by LINK_LIST_SEP → list. */
+export const linkListQuery = z
+  .string()
+  .max(20_000)
+  .transform((v) => v.split(LINK_LIST_SEP).filter(Boolean))
+  .optional();
 
 /** A phone a part fits: a brand and model, or a brand alone (any model of it). */
 export type PartFitDto = { brand: { id: string; name: string }; model: { id: string; name: string } | null };
@@ -68,7 +77,11 @@ export const partCreateSchema = partBaseSchema.extend({
   /** Branch that holds the opening stock of a shared part (Super Admin); others use their own branch. */
   openingStockBranchId: z.uuid().nullish(),
 });
-export const partUpdateSchema = partBaseSchema.partial().extend({ isActive: z.boolean().optional() });
+export const partUpdateSchema = partBaseSchema.partial().extend({
+  /** No default here: an edit that leaves it out must keep the part's own alert level. */
+  reorderLevel: z.coerce.number().int().min(0).max(100_000).optional(),
+  isActive: z.boolean().optional(),
+});
 export const partListQuerySchema = listQuerySchema.extend({
   branchId: z.uuid().optional(),
   scope: z.enum(['effective', 'branch', 'global']).default('effective'),
@@ -78,6 +91,25 @@ export const partListQuerySchema = listQuerySchema.extend({
   /** true: only the shared parts this branch has hidden; otherwise they are left out. */
   hidden: queryBoolean,
 });
+
+/** Status tabs of the Parts Catalogue. */
+export const PART_CATALOGUE_VIEWS = ['all', 'in', 'low', 'out', 'nocat', 'nocost', 'inactive', 'hidden'] as const;
+export type PartCatalogueView = (typeof PART_CATALOGUE_VIEWS)[number];
+export const PART_CATALOGUE_SORTS = ['name', 'code', 'recent', 'stock', 'stock-desc', 'price', 'price-desc'] as const;
+export type PartCatalogueSort = (typeof PART_CATALOGUE_SORTS)[number];
+export const partCatalogueQuerySchema = listQuerySchema.omit({ isActive: true }).extend({
+  branchId: z.uuid().optional(),
+  brandId: queryList(z.uuid()),
+  deviceModelId: queryList(z.uuid()),
+  links: linkListQuery,
+  view: z.enum(PART_CATALOGUE_VIEWS).default('all'),
+  sort: z.enum(PART_CATALOGUE_SORTS).default('name'),
+  /** Customer rate range. */
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
+});
+export type PartCatalogueQuery = z.output<typeof partCatalogueQuerySchema>;
+
 export type PartCreateInput = z.input<typeof partCreateSchema>;
 export type PartCreateData = z.output<typeof partCreateSchema>;
 export type PartUpdateData = z.output<typeof partUpdateSchema>;
@@ -108,6 +140,8 @@ export type PartDto = {
 
 /** Part looked up by code, with stock at the caller's (or requested) branch. */
 export type PartLookupDto = PartDto & { stock: number | null };
+/** One page of the catalogue, plus how many parts each tab has with the same filters (only the tabs the viewer may open). */
+export type PartCatalogueDto = Paginated<PartLookupDto> & { counts: Partial<Record<PartCatalogueView, number>> };
 
 export const partLookupQuerySchema = z.object({ code: partCode, branchId: z.uuid().optional() });
 

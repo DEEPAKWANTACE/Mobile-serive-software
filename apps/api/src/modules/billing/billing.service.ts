@@ -1,11 +1,13 @@
 import {
   DELIVERABLE_STATUSES,
   JOB_STATUS_LABELS,
+  parseLink,
   ROLES,
   roundMoney,
   type BillPreviewDto,
   type DeliveryData,
   type InvoiceDto,
+  type InvoicePartDto,
   type JobStatus,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
@@ -260,6 +262,33 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
   });
 }
 
+const invoicePartSelect = {
+  code: true,
+  category: true,
+  subcategory: true,
+  categories: true,
+  fits: {
+    select: { brandId: true, deviceModelId: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+    orderBy: { sortOrder: 'asc' },
+  },
+} satisfies Prisma.PartSelect;
+
+/**
+ * Main category of a billed part and the phone it is for. A part can fit several phones: the one on this job is
+ * shown, else the first in the part's list.
+ */
+function invoicePart(
+  part: Prisma.PartGetPayload<{ select: typeof invoicePartSelect }>,
+  phones: { brandId: string | null; deviceModelId: string | null }[],
+): InvoicePartDto {
+  const link = part.categories[0] ? parseLink(part.categories[0]) : { category: part.category, subcategory: part.subcategory };
+  const fit =
+    part.fits.find((f) => f.deviceModelId && phones.some((p) => p.deviceModelId === f.deviceModelId)) ??
+    part.fits.find((f) => !f.deviceModelId && phones.some((p) => p.brandId === f.brandId)) ??
+    part.fits[0];
+  return { ...link, brand: fit?.brand.name ?? null, model: fit?.deviceModel?.name ?? null };
+}
+
 export async function getInvoice(jobId: string, actor: Actor): Promise<InvoiceDto> {
   await loadForAccess(jobId, actor);
   const inv = await prisma.invoice.findUnique({
@@ -291,7 +320,10 @@ export async function getInvoice(jobId: string, actor: Actor): Promise<InvoiceDt
           manualFault: true,
           customerComplaint: true,
           faults: { select: { fault: { select: { name: true } } } },
-          devices: { select: { manualFault: true, faults: { select: { fault: { select: { name: true } } } } }, orderBy: { sortOrder: 'asc' } },
+          brandId: true,
+          deviceModelId: true,
+          estimateLines: { where: { partId: { not: null } }, select: { part: { select: invoicePartSelect } } },
+          devices: { select: { brandId: true, deviceModelId: true, manualFault: true, faults: { select: { fault: { select: { name: true } } } } }, orderBy: { sortOrder: 'asc' } },
           brand: { select: { name: true } },
           deviceModel: { select: { name: true } },
           manualBrand: true,
@@ -314,6 +346,7 @@ export async function getInvoice(jobId: string, actor: Actor): Promise<InvoiceDt
   const reported = job.devices.length
     ? job.devices.flatMap((d) => [...d.faults.map((f) => f.fault.name), ...(d.manualFault ? [d.manualFault] : [])])
     : [...job.faults.map((f) => f.fault.name), ...(job.manualFault ? [job.manualFault] : [])];
+  const parts = new Map(job.estimateLines.flatMap((l) => (l.part ? [[l.part.code, invoicePart(l.part, [job, ...job.devices])] as const] : [])));
   const problems = [...new Set(reported)].join(', ') || job.customerComplaint || '—';
   return {
     id: inv.id,
@@ -323,7 +356,7 @@ export async function getInvoice(jobId: string, actor: Actor): Promise<InvoiceDt
     discount: inv.discount.toNumber(),
     discountReason: inv.discountReason,
     total: inv.total.toNumber(),
-    lines: inv.lines.map((l) => ({ description: l.description, partCode: l.partCode, warranty: l.warranty, amount: l.amount.toNumber() })),
+    lines: inv.lines.map((l) => ({ description: l.description, partCode: l.partCode, warranty: l.warranty, amount: l.amount.toNumber(), part: (l.partCode && parts.get(l.partCode)) || null })),
     payments: job.payments.map((p) => ({ ...p, amount: p.amount.toNumber(), createdAt: p.createdAt.toISOString() })),
     createdBy: inv.createdBy,
     job: {

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { categoryCreateSchema, categoryDeleteSchema, categoryQuerySchema, categoryRenameSchema, categoryUsageQuerySchema, type CategoryQuery, idParamSchema, partCreateSchema, partListQuerySchema, partLookupQuerySchema, partStockQuerySchema, partUpdateSchema, ROLES } from '@msm/shared';
+import { categoryCreateSchema, categoryDeleteSchema, categoryQuerySchema, categoryRenameSchema, categoryUsageQuerySchema, type CategoryQuery, idParamSchema, partCatalogueQuerySchema, partCreateSchema, partListQuerySchema, partLookupQuerySchema, partStockQuerySchema, partUpdateSchema, ROLES } from '@msm/shared';
 import { actorOf } from '../../lib/request-context.ts';
 import { partsInStock } from '../jobs/costing.service.ts';
 import { authorize } from '../../middleware/authorize.ts';
@@ -7,7 +7,7 @@ import { validate } from '../../middleware/validate.ts';
 import * as controller from './parts.controller.ts';
 import * as categories from './categories.service.ts';
 import * as partsService from './parts.service.ts';
-import type { PartListQuery } from '@msm/shared';
+import type { PartCatalogueQuery, PartListQuery } from '@msm/shared';
 
 export const partRoutes = Router();
 
@@ -41,6 +41,9 @@ partRoutes.get('/in-stock', validate({ query: partStockQuerySchema }), async (re
 });
 partRoutes.get('/cco-stock', validate({ query: partListQuerySchema }), async (req, res) => {
   res.json(await partsService.ccoCatalogStock(res.locals.query as PartListQuery, actorOf(req)));
+});
+partRoutes.get('/catalogue', validate({ query: partCatalogueQuerySchema }), async (req, res) => {
+  res.json(await partsService.catalogue(res.locals.query as PartCatalogueQuery, actorOf(req)));
 });
 partRoutes.post('/', authorize(ROLES.SUPER_ADMIN, ROLES.CENTRAL_STOREKEEPER, ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER), validate({ body: partCreateSchema }), controller.create);
 const hiders = authorize(ROLES.BRANCH_MANAGER, ROLES.STOREKEEPER);

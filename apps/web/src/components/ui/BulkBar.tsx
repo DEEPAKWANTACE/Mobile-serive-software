@@ -22,31 +22,24 @@ export const activeActions = (resource: string, warning = 'They will be hidden f
 ];
 
 /**
- * Bar shown above a table while rows are ticked: "N selected", the actions and Clear.
- * Runs the action row by row (a few at a time), then reports how many worked and the first reason one failed.
+ * Runs an action row by row (a few at a time), then reports how many worked and the first reason one failed.
  * Rows that failed stay ticked so they can be looked at.
  */
-export function BulkBar({ selected, onSelectedChange, actions, noun = 'item' }: {
+export function useBulkRun({ selected, onSelectedChange, noun = 'item' }: {
   selected: Set<string>;
   onSelectedChange: (next: Set<string>) => void;
-  actions: BulkAction[];
   noun?: string;
 }) {
   const queryClient = useQueryClient();
-  const [asking, setAsking] = useState<BulkAction | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  if (!selected.size) return null;
-  const count = `${selected.size} ${noun}${selected.size === 1 ? '' : 's'}`;
-
-  const run = async (action: BulkAction) => {
-    if (!action.run) return;
-    setBusy(action.label);
+  const run = async (label: string, action: (id: string) => Promise<unknown>) => {
+    setBusy(label);
     const ids = [...selected];
     const failed: string[] = [];
     let reason = '';
     for (let i = 0; i < ids.length; i += 5) {
       const chunk = ids.slice(i, i + 5);
-      const results = await Promise.allSettled(chunk.map((id) => action.run!(id)));
+      const results = await Promise.allSettled(chunk.map((id) => action(id)));
       results.forEach((r, j) => {
         if (r.status === 'rejected') {
           failed.push(chunk[j]!);
@@ -55,12 +48,33 @@ export function BulkBar({ selected, onSelectedChange, actions, noun = 'item' }: 
       });
     }
     setBusy(null);
-    setAsking(null);
     const ok = ids.length - failed.length;
-    if (ok) toast.success(`${action.label}: ${ok} ${noun}${ok === 1 ? '' : 's'} done`);
+    if (ok) toast.success(`${label}: ${ok} ${noun}${ok === 1 ? '' : 's'} done`);
     if (failed.length) toast.error(`${failed.length} could not be changed: ${reason}`);
     onSelectedChange(new Set(failed));
     void queryClient.invalidateQueries();
+  };
+  return { busy, run };
+}
+
+/**
+ * Bar shown above a table while rows are ticked: "N selected", the actions and Clear.
+ */
+export function BulkBar({ selected, onSelectedChange, actions, noun = 'item' }: {
+  selected: Set<string>;
+  onSelectedChange: (next: Set<string>) => void;
+  actions: BulkAction[];
+  noun?: string;
+}) {
+  const [asking, setAsking] = useState<BulkAction | null>(null);
+  const { busy, run: runAll } = useBulkRun({ selected, onSelectedChange, noun });
+  if (!selected.size) return null;
+  const count = `${selected.size} ${noun}${selected.size === 1 ? '' : 's'}`;
+
+  const run = async (action: BulkAction) => {
+    if (!action.run) return;
+    await runAll(action.label, action.run);
+    setAsking(null);
   };
 
   const start = (action: BulkAction) => {
