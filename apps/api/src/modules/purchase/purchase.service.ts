@@ -1,9 +1,11 @@
 import {
+  PO_TYPED_CODE,
   PO_VIEWS,
   roundMoney,
   ROLES,
   type CentralOverviewDto,
   type ManualPoData,
+  type PoChoosePartData,
   type PoPageDto,
   type PoPageQuery,
   type PoProgressDto,
@@ -26,7 +28,7 @@ import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { sourcePart } from '../inventory/branch-part.ts';
 import { applyMovement } from '../inventory/stock.ts';
-import { partFilterOf } from '../parts/parts.service.ts';
+import { partFilterOf, searchFilter } from '../parts/parts.service.ts';
 
 /**
  * Branch purchase orders and the Central Store that supplies them. A dispatch is a supply challan whose lines
@@ -323,19 +325,21 @@ async function centralStockByCode(centralId: string, codes: string[]) {
   return most;
 }
 
-/** Part picker for a new order: shows the branch's stock next to what the warehouse can supply. */
+/** Part picker for a new order (or a typed line of one): shows the branch's stock next to what the warehouse can supply. */
 export async function searchParts(actor: Actor, search: string, requested?: string): Promise<PoPartSearchRowDto[]> {
-  const branchId = orderingBranch(actor, requested);
+  // The Central Store looks for a part on behalf of the branch that ordered it.
+  const branchId = isCentral(actor) ? requested : orderingBranch(actor, requested);
+  if (!branchId) throw HttpError.badRequest('Invalid request', { branchId: ['Select a branch'] });
   const store = await centralStore();
   const parts = await prisma.part.findMany({
     where: {
       isActive: true,
       OR: [{ branchId: null }, { branchId }],
       hiddenIn: { none: { branchId } },
-      AND: [{ OR: [{ code: { contains: search, mode: 'insensitive' } }, { name: { contains: search, mode: 'insensitive' } }] }],
+      AND: searchFilter(search),
     },
     orderBy: { code: 'asc' },
-    take: 10,
+    take: 20,
     select: {
       id: true, code: true, name: true, color: true, costPrice: true, branchSalePrice: true,
       brand: { select: { name: true } }, deviceModel: { select: { name: true } },
@@ -355,6 +359,43 @@ export async function searchParts(actor: Actor, search: string, requested?: stri
     warehouseQty: warehouse.get(p.code) ?? 0,
     rate: p.branchSalePrice?.toNumber() ?? p.costPrice?.toNumber() ?? 0,
   }));
+}
+
+/**
+ * A job's "spare not available" order may hold only typed text, which nothing can be dispatched for. The branch or the
+ * Central Store puts the matching catalogue part in its place; it can be changed until something was sent for it.
+ */
+export async function choosePart(id: string, data: PoChoosePartData, actor: Actor) {
+  const seen = await loadPo(id);
+  if (!seesAllOrders(actor)) {
+    await assertCan(actor, 'manage_po');
+    if (orderingBranch(actor) !== seen.branchId) throw HttpError.forbidden();
+  }
+  if (!['FORWARDED', 'ACCEPTED', 'DISPATCHED', 'PARTIALLY_RECEIVED', 'UNAVAILABLE'].includes(seen.status)) throw HttpError.conflict('This order is not open any more');
+  const part = await prisma.part.findFirst({
+    where: { id: data.partId, isActive: true, OR: [{ branchId: null }, { branchId: seen.branchId }] },
+    select: { id: true, code: true, name: true, category: true, subcategory: true, color: true, costPrice: true, branchSalePrice: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+  });
+  if (!part) throw HttpError.badRequest('Invalid request', { partId: ['Choose an active part of the ordering branch'] });
+  await prisma.$transaction(async (tx) => {
+    // Writing the unchanged status first locks the order row, so a dispatch or another choice cannot slip in between.
+    const { count } = await tx.purchaseOrder.updateMany({ where: { id, status: seen.status }, data: { status: seen.status } });
+    if (!count) throw HttpError.conflict('This order was just updated by someone else. Try again.');
+    const po = await loadPo(id, tx);
+    const line = po.lines.find((l) => l.partId === data.linePartId);
+    if (!line || (line.partCode !== PO_TYPED_CODE && line.typed === undefined)) throw HttpError.badRequest('Invalid request', { partId: ['This line already has a catalogue part'] });
+    if (po.supplies.some((s) => s.lines.some((l) => l.partId === line.partId && l.status !== 'CANCELLED'))) throw HttpError.conflict('Parts were already sent for this line');
+    if (po.lines.some((l) => l !== line && l.partId === part.id)) throw HttpError.badRequest('Invalid request', { partId: ['This part is already on the order'] });
+    const typed = line.typed ?? line.product;
+    const unitCost = part.branchSalePrice?.toNumber() ?? part.costPrice?.toNumber() ?? 0;
+    const chosen: PoRowDto = {
+      partId: part.id, partCode: part.code, product: part.name, category: part.category, subcategory: part.subcategory, color: part.color,
+      brand: part.brand?.name ?? null, model: part.deviceModel?.name ?? null, quantity: line.quantity, unitCost, amount: roundMoney(unitCost * line.quantity), typed,
+    };
+    await tx.purchaseOrder.update({ where: { id }, data: { lines: po.lines.map((l) => (l === line ? chosen : l)) } });
+    await tx.poRemark.create({ data: { purchaseOrderId: id, remark: `Part for “${typed}”: ${part.code} ${part.name}${part.color ? ` (${part.color})` : ''}`, status: po.status, createdById: actor.sub } });
+    await recordAudit({ actorId: actor.sub, action: 'po.part_chosen', entityType: 'purchase_order', entityId: id, branchId: po.branchId, metadata: { poNumber: po.poNumber, typed, code: part.code }, ip: actor.ip }, tx);
+  });
 }
 
 export async function send(id: string, actor: Actor) {

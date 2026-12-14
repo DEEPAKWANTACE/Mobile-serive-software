@@ -356,7 +356,7 @@ const byText = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).c
 const sameName = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
 
 /** Every word must match somewhere, so "y20 battery" finds batteries that fit a Y20. */
-const searchFilter = (search?: string): Prisma.PartWhereInput[] =>
+export const searchFilter = (search?: string): Prisma.PartWhereInput[] =>
   (search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? []).map((w) => ({
     OR: [
       { code: contains(w) },

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { PO_VIEWS, ROLES, type BranchDto, type PoPageDto, type PoView, type PurchaseOrderDto } from '@msm/shared';
+import { PO_TYPED_CODE, PO_VIEWS, ROLES, type BranchDto, type PoPageDto, type PoView, type PurchaseOrderDto } from '@msm/shared';
 import { useBulkRun } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -17,8 +17,9 @@ import { ListBar, ListBarRow } from '@/features/catalog/parts/PartsBulkBar';
 import { ListMessage, num, PAGE_SIZE, plural, StatusTabs, useOpenGroups, usePartFilters } from '@/features/catalog/parts/usePartFilters';
 import { api, ApiError } from '@/lib/api-client';
 import { toQueryString, useOptions } from '@/lib/crud';
+import { ChoosePartForm } from './ChoosePartForm';
 import { NewOrderForm } from './NewOrderForm';
-import { OrderRow, type OrderAction } from './OrderRow';
+import { OrderRow, type Line, type OrderAction } from './OrderRow';
 import { SupplyDialog } from './SupplyDialog';
 
 const CENTRAL_VIEWS: [PoView, ...PoView[]] = ['new', 'supply', 'transit', 'unavailable', 'open', 'done', 'all'];
@@ -71,6 +72,7 @@ export function PurchaseOrdersPage() {
   };
   const [supplying, setSupplying] = useState<PurchaseOrderDto | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
+  const [choosing, setChoosing] = useState<{ order: PurchaseOrderDto; line: Line } | null>(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
   const openRows = useOpenGroups();
 
@@ -160,6 +162,7 @@ export function PurchaseOrdersPage() {
                 tick={bulkAction ? { checked: selected.has(o.id), onChange: () => tick([o.id]) } : undefined}
                 busy={act.isPending ? (act.variables.id === o.id ? act.variables.action : 'other') : undefined}
                 onAction={(action) => onAction(o, action)}
+                onChoosePart={(line) => setChoosing({ order: o, line })}
               />
             ))}
           </div>
@@ -196,7 +199,7 @@ export function PurchaseOrdersPage() {
             po={supplying}
             lines={supplying.lines.flatMap((l) => {
               const pending = supplying.progress.find((p) => p.partId === l.partId)?.pending ?? 0;
-              return pending > 0 ? [{ partId: l.partId, code: l.partCode, name: `${l.product}${l.color ? ` (${l.color})` : ''}`, quantity: pending, pending, rate: l.unitCost }] : [];
+              return pending > 0 && l.partCode !== PO_TYPED_CODE ? [{ partId: l.partId, code: l.partCode, name: `${l.product}${l.color ? ` (${l.color})` : ''}`, quantity: pending, pending, rate: l.unitCost }] : [];
             })}
             onDone={() => setSupplying(null)}
           />
@@ -209,6 +212,9 @@ export function PurchaseOrdersPage() {
         size="sm"
       >
         {asking && <ReasonForm key={asking.order.id + asking.kind} asking={asking} onDone={() => setAsking(null)} />}
+      </Modal>
+      <Modal open={!!choosing} onClose={() => setChoosing(null)} title={`Choose part for ${choosing?.order.poNumber ?? ''}`}>
+        {choosing && <ChoosePartForm key={choosing.order.id + choosing.line.partId} order={choosing.order} line={choosing.line} isBranch={isBranch} onDone={() => setChoosing(null)} />}
       </Modal>
       <ConfirmDialog
         open={confirmBulk}

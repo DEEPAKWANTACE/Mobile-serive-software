@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Ban, ChevronRight, CircleSlash, Download, FileText, MessageSquare, PackageCheck, Send, Truck } from 'lucide-react';
+import { Ban, ChevronRight, CircleSlash, Download, FileText, MessageSquare, Pencil, SearchCheck, PackageCheck, Send, Truck } from 'lucide-react';
 import { PO_STATUS_LABELS, PO_TYPED_CODE, type PurchaseOrderDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { IconAction } from '@/components/ui/IconAction';
@@ -8,13 +8,13 @@ import { exportChallan, printChallan, SUPPLY_LINE_STATUS } from './challan';
 import { PoStageBadge } from './PoStageBadge';
 
 export type OrderAction = 'send' | 'accept' | 'supply' | 'reject' | 'close' | 'remark';
-type Line = PurchaseOrderDto['lines'][number];
+export type Line = PurchaseOrderDto['lines'][number];
 
 const SOURCE = { AUTO_JOB: 'From a job', MANUAL: 'Picked parts', CONSUMPTION: 'From parts used' } as const;
 const partText = (l: Line) => `${l.product}${l.color ? ` (${l.color})` : ''}`;
 
 /** One purchase order as a row: what was ordered and how far it is, opening to its parts, challans and history. */
-export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick, busy, onAction }: {
+export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick, busy, onAction, onChoosePart }: {
   order: PurchaseOrderDto;
   isSupplier: boolean;
   isBranch: boolean;
@@ -24,17 +24,21 @@ export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick
   /** The action being saved on this order, or "other" while another order is saving. */
   busy?: 'send' | 'accept' | 'other';
   onAction: (action: OrderAction) => void;
+  /** Put a catalogue part in place of a typed line. */
+  onChoosePart: (line: Line) => void;
 }) {
   const ordered = po.progress.reduce((s, p) => s + p.ordered, 0);
   const supplied = po.progress.reduce((s, p) => s + Math.min(p.supplied, p.ordered), 0);
   const received = po.progress.reduce((s, p) => s + Math.min(p.received, p.ordered), 0);
+  const typedIds = po.lines.filter((l) => l.partCode === PO_TYPED_CODE).map((l) => l.partId);
   const pending = po.progress.some((p) => p.pending > 0);
-  /** Typed on a job as free text: there is no catalogue part that could be dispatched. */
-  const typed = po.lines.every((l) => l.partCode === PO_TYPED_CODE);
+  const suppliable = po.progress.some((p) => p.pending > 0 && !typedIds.includes(p.partId));
+  /** Typed on a job as free text: nothing can be dispatched until a catalogue part is chosen. */
+  const typedLine = po.lines.find((l) => l.partCode === PO_TYPED_CODE);
   const onTheWay = po.supplies.some((s) => s.lines.some((l) => l.status === 'SENT'));
   const waiting = po.status === 'FORWARDED' || po.status === 'ACCEPTED' || po.status === 'UNAVAILABLE';
   const started = po.status === 'DISPATCHED' || po.status === 'PARTIALLY_RECEIVED';
-  const canSupply = isSupplier && pending && !typed && (waiting || started);
+  const canSupply = isSupplier && suppliable && (waiting || started);
 
   return (
     <>
@@ -61,7 +65,8 @@ export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick
             </p>
           ))}
           {po.lines.length > 2 && <p className="text-xs text-slate-500">+ {po.lines.length - 2} more part{po.lines.length === 3 ? '' : 's'}</p>}
-          {typed && <p className="text-xs text-amber-700">Typed request{po.job?.device ? ` for ${po.job.device}` : ''}, not a catalogue part</p>}
+          {typedLine && <p className="text-xs text-amber-700">Typed request{po.job?.device ? ` for ${po.job.device}` : ''}: choose the catalogue part</p>}
+          {po.lines.slice(0, 2).some((l) => l.typed) && <p className="text-xs break-words text-slate-500">Asked as “{po.lines.find((l) => l.typed)!.typed}”</p>}
           {po.note && po.source !== 'AUTO_JOB' && <p className="text-xs break-words text-slate-500">“{po.note}”</p>}
           {po.centralNote && <p className="text-xs font-medium break-words text-rose-700">Central Store: {po.centralNote}</p>}
         </div>
@@ -90,6 +95,7 @@ export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick
             </Link>
           )}
           {isSupplier && (po.status === 'FORWARDED' || po.status === 'UNAVAILABLE') && <Button variant="secondary" className="h-9 px-3!" loading={busy === 'accept'} disabled={!!busy} onClick={() => onAction('accept')}>Accept</Button>}
+          {typedLine && (waiting || started) && <Button variant={canSupply ? 'secondary' : 'primary'} className="h-9 px-3! whitespace-nowrap" onClick={() => onChoosePart(typedLine)}><SearchCheck className="size-4" aria-hidden /> Choose part</Button>}
           {canSupply && <Button className="h-9 px-3!" onClick={() => onAction('supply')}><Truck className="size-4" aria-hidden /> Supply</Button>}
           {isSupplier && (waiting || started) && (
             <span className="flex items-center">
@@ -100,12 +106,12 @@ export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick
           )}
         </div>
       </div>
-      {open && <Details order={po} />}
+      {open && <Details order={po} onChoosePart={waiting || started ? onChoosePart : undefined} />}
     </>
   );
 }
 
-function Details({ order: po }: { order: PurchaseOrderDto }) {
+function Details({ order: po, onChoosePart }: { order: PurchaseOrderDto; onChoosePart?: (line: Line) => void }) {
   const progress = new Map(po.progress.map((p) => [p.partId, p]));
   const number = (label: string, value: number, tone = '') => (
     <span className="text-xs whitespace-nowrap text-slate-500">{label} <b className={`tabular-nums ${tone || 'text-slate-900'}`}>{value}</b></span>
@@ -123,12 +129,16 @@ function Details({ order: po }: { order: PurchaseOrderDto }) {
                   {l.partCode !== PO_TYPED_CODE && <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold">{l.partCode}</span>}
                   <span className="font-medium">{partText(l)}</span>
                   <span className="text-xs text-slate-500">{[`${l.brand ?? ''} ${l.model ?? ''}`.trim(), [l.category, l.subcategory].filter(Boolean).join(' › ')].filter(Boolean).map((v) => ` · ${v}`).join('')}</span>
+                  {l.typed && <span className="block text-xs text-slate-500">Asked as “{l.typed}”</span>}
                 </span>
                 <span className="flex flex-wrap gap-x-4 gap-y-1">
                   {number('Ordered', l.quantity)}
                   {number('Sent', p?.supplied ?? 0)}
                   {number('Received', p?.received ?? 0, p?.received ? 'text-emerald-700' : '')}
                   {number('Pending', p?.pending ?? l.quantity, p?.pending ? 'text-amber-700' : '')}
+                  {onChoosePart && (l.typed !== undefined || l.partCode === PO_TYPED_CODE) && !p?.supplied && (
+                    <button type="button" onClick={() => onChoosePart(l)} className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"><Pencil className="size-3" aria-hidden /> {l.typed === undefined ? 'Choose part' : 'Change part'}</button>
+                  )}
                   {l.amount > 0 && <span className="text-xs whitespace-nowrap text-slate-500">{formatCurrency(l.unitCost)} each</span>}
                 </span>
               </li>

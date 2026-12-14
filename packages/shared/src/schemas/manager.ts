@@ -66,6 +66,8 @@ export type PoRowDto = {
   quantity: number;
   unitCost: number;
   amount: number;
+  /** What was typed on the job before a catalogue part was chosen for this line. */
+  typed?: string;
 };
 
 export type ProfitLossRowDto = { key: string; label: string; quantity: number; purchase: number; selling: number; profit: number };
@@ -237,6 +239,9 @@ export type PoPageQuery = z.output<typeof poPageQuerySchema>;
 export type PoPageDto = { items: PurchaseOrderDto[]; total: number; page: number; pageSize: number; counts: Record<PoView, number> };
 /** Code of an order line typed as free text on a job: it has no catalogue part, so nothing can be dispatched for it. */
 export const PO_TYPED_CODE = 'REQ';
+/** Puts a catalogue part in place of a typed line (`linePartId` is the line's current partId). */
+export const poChoosePartSchema = z.object({ linePartId: z.uuid(), partId: z.uuid('Choose a part') });
+export type PoChoosePartData = z.output<typeof poChoosePartSchema>;
 
 export type PoProgressDto = { partId: string; ordered: number; supplied: number; received: number; pending: number };
 

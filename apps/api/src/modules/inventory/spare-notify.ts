@@ -25,7 +25,8 @@ export async function notifyWaitingJobsForPart(
       status: 'SPARE_PENDING',
       OR: [
         { parts: { some: { partId, status: 'NOT_AVAILABLE' } } },
-        { purchaseOrders: { some: { status: { notIn: ['REJECTED', 'CLOSED'] } } } },
+        // Only the job whose own order has this part, not every job that is waiting for something.
+        { purchaseOrders: { some: { status: { notIn: ['REJECTED', 'CLOSED'] }, lines: { array_contains: [{ partId }] } } } },
         { sparePart: { contains: part.code, mode: 'insensitive' } },
         { sparePart: { contains: part.name, mode: 'insensitive' } },
       ],

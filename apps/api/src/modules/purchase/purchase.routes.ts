@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   idParamSchema,
   manualPoSchema,
+  poChoosePartSchema,
   poDecisionSchema,
   poPageQuerySchema,
   poPartSearchQuerySchema,
@@ -29,12 +30,16 @@ export const purchaseOrderRoutes = Router();
 purchaseOrderRoutes.get('/page', everyone, validate({ query: poPageQuerySchema }), async (req, res) => {
   res.json(await service.pageOfOrders(res.locals.query as PoPageQuery, actorOf(req)));
 });
-purchaseOrderRoutes.get('/parts', branchSide, validate({ query: poPartSearchQuerySchema }), async (req, res) => {
+purchaseOrderRoutes.get('/parts', everyone, validate({ query: poPartSearchQuerySchema }), async (req, res) => {
   const q = res.locals.query as { search: string; branchId?: string };
   res.json(await service.searchParts(actorOf(req), q.search, q.branchId));
 });
 purchaseOrderRoutes.post('/', branchSide, validate({ body: manualPoSchema }), async (req, res) => {
   res.status(201).json(await service.createManual(req.body, actorOf(req)));
+});
+purchaseOrderRoutes.post('/:id/choose-part', everyone, validate({ params: idParamSchema, body: poChoosePartSchema }), async (req, res) => {
+  await service.choosePart(req.params.id as string, req.body, actorOf(req));
+  res.status(204).end();
 });
 purchaseOrderRoutes.post('/:id/send', branchSide, validate({ params: idParamSchema }), async (req, res) => {
   await service.send(req.params.id as string, actorOf(req));
