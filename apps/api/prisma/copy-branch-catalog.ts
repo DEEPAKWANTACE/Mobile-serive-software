@@ -143,6 +143,7 @@ async function main() {
               deviceModelId: p.deviceModelId,
               sellingPrice: p.sellingPrice,
               branchSalePrice: p.branchSalePrice,
+              warranty: p.warranty,
               costPrice: p.costPrice,
               reorderLevel: p.reorderLevel,
               isActive: p.isActive,

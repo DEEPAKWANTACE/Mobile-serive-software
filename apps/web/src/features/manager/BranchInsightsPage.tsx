@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CALL_OUTCOME_LABELS,
@@ -26,7 +25,10 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
+import { ExportButtons, type ExportCell as Cell } from '@/components/ui/ExportButtons';
 import { inputClass } from '@/components/ui/Field';
+import { FilterMultiSelect } from '@/components/ui/Filters';
+import { splitList } from '@/components/ui/MultiSelect';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { BranchScopePicker } from '@/features/accounts/BranchScopePicker';
@@ -35,10 +37,7 @@ import { PoStageBadge } from '@/features/purchase/PoStageBadge';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatCurrency, formatDate, formatDateTime, todayIso } from '@/lib/format';
-import { openPrintWindow, writeTable } from '@/lib/print-table';
-import { downloadXlsx } from '@/lib/xlsx';
 
-type Cell = string | number | null | undefined;
 type Tab = 'overview' | 'pending' | 'diagnosis' | 'calling' | 'returnNotes' | 'po' | 'stock' | 'pnl';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -54,25 +53,6 @@ const TABS: { key: Tab; label: string }[] = [
 const statusLabel = (s: string) => JOB_STATUS_LABELS[s as JobStatus] ?? s;
 const monthStart = () => `${todayIso().slice(0, 8)}01`;
 const weekStart = () => todayIso(-6);
-const slug = (t: string) => t.replace(/\W+/g, '_').toLowerCase();
-
-function ExportButtons({ title, subtitle, headers, rows }: { title: string; subtitle: string; headers: string[]; rows: Cell[][] }) {
-  const pdf = () => {
-    const win = openPrintWindow();
-    if (!win) return toast.error('Allow pop-ups to download the PDF');
-    writeTable(win, { title, subtitle, headers, rows, landscape: headers.length > 6 });
-  };
-  return (
-    <div className="flex gap-2">
-      <Button type="button" variant="secondary" size="sm" disabled={!rows.length} onClick={() => void downloadXlsx(`${slug(title)}_${todayIso()}.xlsx`, headers, rows, title)}>
-        <Download className="size-4" /> Excel
-      </Button>
-      <Button type="button" variant="secondary" size="sm" disabled={!rows.length} onClick={pdf}>
-        <FileText className="size-4" /> PDF
-      </Button>
-    </div>
-  );
-}
 
 const jobLink = (id: string, no: string) => (
   <Link to={`/jobs/${id}`} className="font-mono text-sm font-semibold whitespace-nowrap text-brand-600 hover:underline">
@@ -199,6 +179,7 @@ function OverviewTab({ branchId }: { branchId: string }) {
 
 function PendingTab({ branchId }: { branchId: string }) {
   const [days, setDays] = useState(15);
+  /** Ticked statuses, comma-separated ("" = every open status). */
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -224,7 +205,7 @@ function PendingTab({ branchId }: { branchId: string }) {
       actions={
         <ExportButtons
           title={`Pending jobs over ${days} days`}
-          subtitle={status ? statusLabel(status) : 'All open statuses'}
+          subtitle={status ? splitList(status).map(statusLabel).join(', ') : 'All open statuses'}
           headers={['Job No', 'Customer', 'Model', 'IMEI', 'Login date', 'Status', 'Pending days', 'Engineer']}
           rows={rows.map((r) => [r.jobNumber, r.customer, r.model, r.imei, formatDate(r.loginDate), statusLabel(r.status), r.pendingDays, r.engineer])}
         />
@@ -234,12 +215,7 @@ function PendingTab({ branchId }: { branchId: string }) {
         <label className="text-xs font-semibold text-slate-500 uppercase">Older than</label>
         <input type="number" min={1} value={days} onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 15))} className={`${inputClass} w-20!`} />
         <span className="text-sm text-slate-500">days</span>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} w-48!`}>
-          <option value="">All open statuses</option>
-          {statuses.map((s) => (
-            <option key={s} value={s}>{statusLabel(s)}</option>
-          ))}
-        </select>
+        <FilterMultiSelect value={status} onChange={setStatus} placeholder="All open statuses" options={statuses.map((s) => ({ value: s, label: statusLabel(s) }))} className="w-60" />
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`${inputClass} w-40!`} aria-label="Login from" />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`${inputClass} w-40!`} aria-label="Login to" />
       </div>

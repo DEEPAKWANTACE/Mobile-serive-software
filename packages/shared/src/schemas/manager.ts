@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
+import { queryList } from './common.js';
+import { JOB_STATUSES } from './jobs.js';
 
 /** Branch Manager insight reports (read-only; Super Admin can look at any branch). */
 export const MANAGER_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER];
@@ -9,7 +11,8 @@ const base = { branchId: z.uuid().optional() };
 
 export const pendingJobsQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).default(15),
-  status: z.string().trim().max(40).optional(),
+  /** One status or several (comma-separated); none = every open status. */
+  status: queryList(z.enum(JOB_STATUSES)),
   from: businessDate.optional(),
   to: businessDate.optional(),
   ...base,

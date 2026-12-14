@@ -16,6 +16,7 @@ import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { assertCan } from '../../lib/permissions.ts';
+import { anyOf } from '../../lib/query-list.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 
 const DAY = 86_400_000;
@@ -62,7 +63,7 @@ export async function pendingJobs(query: PendingJobsQuery, actor: Actor): Promis
   if (query.from) created.gte = startOfBusinessDay(query.from);
   if (query.to) created.lt = new Date(startOfBusinessDay(query.to).getTime() + DAY);
   const jobs = await prisma.job.findMany({
-    where: { ...atBranch(branchId), status: query.status ? (query.status as JobStatus) : { notIn: CLOSED }, createdAt: created },
+    where: { ...atBranch(branchId), status: anyOf(query.status) ?? { notIn: CLOSED }, createdAt: created },
     orderBy: { createdAt: 'asc' },
     take: 1000,
     select: jobSelect,

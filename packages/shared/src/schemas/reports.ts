@@ -184,15 +184,24 @@ export const FINANCIAL_INVENTORY_REPORT_ROLES: readonly Role[] = [
   ROLES.BRANCH_MANAGER,
 ];
 
+/** Separates the entries of the report's `links` filter (category names may contain commas). */
+export const LINK_LIST_SEP = '\u001e';
+
 export const inventoryReportQuerySchema = z.object({
   from: businessDate.optional(),
   to: businessDate.optional(),
   branchId: z.uuid().optional(),
-  brandId: z.uuid().optional(),
-  deviceModelId: z.uuid().optional(),
+  /** Parts of any of these brands, or fitting any of these models (comma-separated). */
+  brandId: queryList(z.uuid()),
+  deviceModelId: queryList(z.uuid()),
   partId: z.uuid().optional(),
   color: z.string().trim().max(50).optional(),
-  category: z.string().trim().max(100).optional(),
+  /** Categories / subcategories as `linkKey`s joined by LINK_LIST_SEP; a category alone takes in all its subcategories. */
+  links: z
+    .string()
+    .max(20_000)
+    .transform((v) => v.split(LINK_LIST_SEP).filter(Boolean))
+    .optional(),
   nonMovingDays: z.coerce.number().int().min(7).max(365).default(30),
 });
 export type InventoryReportQuery = z.output<typeof inventoryReportQuerySchema>;

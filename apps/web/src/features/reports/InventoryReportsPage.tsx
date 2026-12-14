@@ -1,7 +1,11 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   FINANCIAL_INVENTORY_REPORT_ROLES,
+  LINK_LIST_SEP,
+  linkKey,
+  linkLabel,
+  parseLink,
   ROLES,
   type BranchDto,
   type BrandDto,
@@ -10,18 +14,22 @@ import {
   type FinancialInventoryBranchRowDto,
   type FinancialInventoryReportDto,
   type InventoryReportDto,
-  type InventoryReportRowDto,
   type ModelDto,
+  type PartCategoryDto,
   type RedistributionSuggestionDto,
 } from '@msm/shared';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
+import { ExportButtons } from '@/components/ui/ExportButtons';
 import { inputClass } from '@/components/ui/Field';
+import { MultiSelect } from '@/components/ui/MultiSelect';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/features/auth/auth-context';
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions } from '@/lib/crud';
-import { formatCurrency, todayIso } from '@/lib/format';
+import { formatCurrency, formatDate, todayIso } from '@/lib/format';
+import { InventoryTree, levelNames, sortByLevels } from './InventoryTree';
 
 export function InventoryReportsPage() {
   const { user } = useAuth();
@@ -35,21 +43,55 @@ export function InventoryReportsPage() {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
   const [branchId, setBranchId] = useState('');
-  const [brandId, setBrandId] = useState('');
-  const [deviceModelId, setDeviceModelId] = useState('');
+  // The four levels; each can have several ticked. Unticking a category / brand drops what was ticked under it.
+  const [categories, setCategories] = useState<string[]>([]);
+  /** Ticked sub-categories as `linkKey`s (category + sub-category). */
+  const [subs, setSubs] = useState<string[]>([]);
+  const [brandIds, setBrandIds] = useState<string[]>([]);
+  const [modelIds, setModelIds] = useState<string[]>([]);
   const [color, setColor] = useState('');
   const [movementFilter, setMovementFilter] = useState<'ALL' | 'MOVING' | 'SLOW' | 'NON_MOVING'>('ALL');
 
   const branches = useOptions<BranchDto>('branches', {}, { enabled: isGlobal });
-  const brands = useOptions<BrandDto>('brands');
-  const models = useOptions<ModelDto>('models', brandId ? { brandId } : {}, { enabled: !!brandId });
+  const scope = { branchId: branchId || undefined };
+  const cats = useQuery({ queryKey: ['part-categories', 'report', branchId], queryFn: () => api.get<PartCategoryDto[]>(`/parts/categories?${toQueryString(scope)}`) });
+  const brands = useOptions<BrandDto>('brands', scope);
+  const models = useOptions<ModelDto>('models', { brandId: brandIds.join(','), ...scope }, { enabled: brandIds.length > 0 });
+  /** Every model seen, so a ticked one keeps its name and brand while the list reloads. */
+  const seenModels = useRef(new Map<string, ModelDto>());
+  for (const m of models.items) seenModels.current.set(m.id, m);
+
+  const subOptions = (cats.data ?? [])
+    .filter((c) => categories.includes(c.name))
+    .flatMap((c) => c.subcategories.map((s) => ({ value: linkKey({ category: c.name, subcategory: s.name }), label: categories.length > 1 ? linkLabel({ category: c.name, subcategory: s.name }) : s.name })));
+  const modelOptions = brandIds.length ? models.items.map((m) => ({ value: m.id, label: brandIds.length > 1 ? `${m.brand.name} ${m.name}` : m.name })) : [];
+
+  const pickCategories = (next: string[]) => {
+    setCategories(next);
+    setSubs((cur) => cur.filter((k) => next.includes(parseLink(k).category)));
+  };
+  const pickBrands = (next: string[]) => {
+    setBrandIds(next);
+    setModelIds((cur) => cur.filter((id) => next.includes(seenModels.current.get(id)?.brand.id ?? '')));
+  };
+  const hasFilters = categories.length > 0 || brandIds.length > 0 || !!color;
+  const clearFilters = () => (pickCategories([]), pickBrands([]), setColor(''));
+
+  // A ticked category with sub-categories ticked under it means just those; otherwise all of it. Same for brand / model.
+  const links = categories.flatMap((c) => {
+    const under = subs.filter((k) => parseLink(k).category === c);
+    return under.length ? under : [c];
+  });
+  const brandsOfModels = new Set(modelIds.map((id) => seenModels.current.get(id)?.brand.id));
+  const wholeBrands = brandIds.filter((id) => !brandsOfModels.has(id));
 
   const qs = toQueryString({
     from,
     to,
     branchId: branchId || undefined,
-    brandId: brandId || undefined,
-    deviceModelId: deviceModelId || undefined,
+    links: links.join(LINK_LIST_SEP) || undefined,
+    brandId: wholeBrands.join(',') || undefined,
+    deviceModelId: modelIds.join(',') || undefined,
     color: color.trim() || undefined,
   });
 
@@ -57,12 +99,14 @@ export function InventoryReportsPage() {
     queryKey: ['reports', 'inventory', qs],
     queryFn: () => api.get<InventoryReportDto>(`/reports/inventory?${qs}`),
     enabled: tab === 'inventory',
+    placeholderData: keepPreviousData,
   });
 
   const consQuery = useQuery({
     queryKey: ['reports', 'consumption', qs],
     queryFn: () => api.get<ConsumptionReportDto>(`/reports/consumption?${qs}`),
     enabled: tab === 'consumption',
+    placeholderData: keepPreviousData,
   });
 
   const finQuery = useQuery({
@@ -81,25 +125,16 @@ export function InventoryReportsPage() {
     }
   };
 
-  const consRows = (consQuery.data?.rows ?? []).filter((r) => movementFilter === 'ALL' || r.movementClass === movementFilter);
+  const invRows = useMemo(() => sortByLevels(invQuery.data?.rows ?? []), [invQuery.data]);
+  const brandName = (id: string) => brands.items.find((b) => b.id === id)?.name ?? '';
+  const filterText = [
+    `${formatDate(from)} to ${formatDate(to)}`,
+    links.map((k) => linkLabel(parseLink(k))).join(', '),
+    [...wholeBrands.map(brandName), ...modelIds.map((id) => { const m = seenModels.current.get(id); return m ? `${m.brand.name} ${m.name}` : ''; })].filter(Boolean).join(', '),
+    color.trim(),
+  ].filter(Boolean).join(' · ');
 
-  const invColumns: Column<InventoryReportRowDto>[] = [
-    { header: 'Branch', cell: (r) => r.branchCode },
-    { header: 'Code', cell: (r) => <span className="font-mono text-xs">{r.code}</span> },
-    { header: 'Part', cell: (r) => `${r.brand ? `${r.brand} ` : ''}${r.model ? `${r.model} ` : ''}${r.name}${r.color ? ` (${r.color})` : ''}` },
-    {
-      header: 'Available',
-      className: 'text-right',
-      cell: (r) => (
-        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${r.isOut ? 'bg-rose-50 text-rose-700' : r.isLow ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
-          {r.availableQty}
-        </span>
-      ),
-    },
-    { header: 'Received', className: 'text-right', cell: (r) => r.receivedInPeriod },
-    { header: 'Dispatched', className: 'text-right', cell: (r) => r.dispatchedInPeriod },
-    { header: 'Stock Value', className: 'text-right', cell: (r) => formatCurrency(r.stockValueAtCost) },
-  ];
+  const consRows = (consQuery.data?.rows ?? []).filter((r) => movementFilter === 'ALL' || r.movementClass === movementFilter);
 
   const consColumns: Column<ConsumptionReportRowDto>[] = [
     { header: 'Branch', cell: (r) => r.branchCode },
@@ -193,7 +228,7 @@ export function InventoryReportsPage() {
           {isGlobal && (
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Branch</label>
-              <select className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              <select className={inputClass} value={branchId} onChange={(e) => (setBranchId(e.target.value), pickCategories([]), pickBrands([]))}>
                 <option value="">All Branches</option>
                 {branches.items.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -203,44 +238,52 @@ export function InventoryReportsPage() {
               </select>
             </div>
           )}
-          {tab !== 'financial' && (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Brand</label>
-                <select
-                  className={inputClass}
-                  value={brandId}
-                  onChange={(e) => {
-                    setBrandId(e.target.value);
-                    setDeviceModelId('');
-                  }}
-                >
-                  <option value="">All Brands</option>
-                  {brands.items.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Model / Color</label>
-                <div className="flex gap-1.5">
-                  <select className={inputClass} value={deviceModelId} onChange={(e) => setDeviceModelId(e.target.value)} disabled={!brandId}>
-                    <option value="">Model</option>
-                    {models.items.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input className={inputClass} value={color} onChange={(e) => setColor(e.target.value)} placeholder="Color" />
-                </div>
-              </div>
-            </>
-          )}
         </div>
+        {tab !== 'financial' && (
+          <div className="mt-3 grid items-end gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">1. Category</label>
+              <MultiSelect value={categories} onChange={pickCategories} placeholder="All categories" options={(cats.data ?? []).map((x) => ({ value: x.name, label: x.name }))} summary={(n) => `${n} categories`} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">2. Sub-Category</label>
+              <MultiSelect
+                value={subs}
+                onChange={setSubs}
+                disabled={!subOptions.length}
+                placeholder={!categories.length ? 'Pick a category first' : subOptions.length ? 'All sub-categories' : 'No sub-categories'}
+                options={subOptions}
+                summary={(n) => `${n} sub-categories`}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">3. Brand</label>
+              <MultiSelect value={brandIds} onChange={pickBrands} placeholder="All brands" options={brands.items.map((b) => ({ value: b.id, label: b.name }))} summary={(n) => `${n} brands`} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">4. Model</label>
+              <MultiSelect
+                value={modelIds}
+                onChange={setModelIds}
+                disabled={!brandIds.length}
+                placeholder={brandIds.length ? 'All models' : 'Pick a brand first'}
+                options={modelOptions}
+                summary={(n) => `${n} models`}
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <label className="mb-1 block text-xs font-medium text-slate-600">Colour</label>
+                <input className={inputClass} value={color} onChange={(e) => setColor(e.target.value)} placeholder="Any colour" />
+              </div>
+              {hasFilters && <Button type="button" variant="secondary" onClick={clearFilters}>Clear</Button>}
+            </div>
+          </div>
+        )}
       </Card>
+
+      {tab !== 'financial' && (tab === 'inventory' ? invQuery : consQuery).isPending && <p className="py-6 text-center text-sm text-slate-500">Loading…</p>}
+      {tab !== 'financial' && (tab === 'inventory' ? invQuery : consQuery).isError && <p className="py-6 text-center text-sm text-red-600">Could not load the report. Please try again.</p>}
 
       {tab === 'inventory' && invQuery.data && (
         <div className="space-y-4">
@@ -266,7 +309,20 @@ export function InventoryReportsPage() {
               </div>
             </Card>
           </div>
-          <DataTable columns={invColumns} rows={invQuery.data.rows} rowKey={(r) => `${r.branchId}:${r.partId}`} isLoading={invQuery.isLoading} emptyMessage="No stock records" />
+          <div className={`space-y-2 transition-opacity duration-150 ${invQuery.isPlaceholderData ? 'opacity-60' : ''}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-500">
+                {invRows.length} item{invRows.length === 1 ? '' : 's'} · {filterText}
+              </p>
+              <ExportButtons
+                title="Inventory report"
+                subtitle={filterText}
+                headers={['Category', 'Sub-Category', 'Brand', 'Model', 'Code', 'Part', 'Colour', 'Branch', 'Available', 'Received', 'Dispatched', 'Stock Value']}
+                rows={invRows.map((r) => [...levelNames(r), r.code, r.name, r.color, r.branchCode, r.availableQty, r.receivedInPeriod, r.dispatchedInPeriod, r.stockValueAtCost])}
+              />
+            </div>
+            <InventoryTree key={String(invRows.length <= 60)} rows={invRows} showBranch={isGlobal && !branchId} />
+          </div>
         </div>
       )}
 

@@ -109,6 +109,7 @@ export function PartsCatalogPage() {
         <span>
           <span className="font-medium text-slate-900">{p.name}</span>
           {p.color && <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{p.color}</span>}
+          {p.warranty && <span className="ml-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-xs whitespace-nowrap text-emerald-700">{p.warranty === 'No warranty' ? p.warranty : `${p.warranty} warranty`}</span>}
           {p.categories.length > 0 && <span className="block text-xs text-slate-500">{p.categories.map(linkLabel).join(' · ')}</span>}
           <span className="block text-xs text-slate-500">{p.fits.length ? p.fits.map((f) => `${f.brand.name} ${f.model?.name ?? '(any model)'}`).join(' · ') : 'Any phone'}</span>
         </span>
@@ -305,6 +306,7 @@ export function PartsCatalogPage() {
             branchId={null}
             scope={isGlobalEditor ? { scope: 'global' } : { scope: 'effective' }}
             defaults={{ brandId: brandId || null, deviceModelId: modelId || null }}
+            stockBranchId={viewingOther ? '' : branchId}
             onDone={() => setDialog(null)}
           />
         )}

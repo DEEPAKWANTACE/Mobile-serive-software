@@ -6,6 +6,8 @@ import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { assertCatalogRow, catalogWhere, writeCatalogBranch } from '../../lib/catalog-scope.ts';
+import { assertBranchAccess } from '../../lib/access.ts';
+import { applyMovement } from '../inventory/stock.ts';
 
 export const partSelect = {
   id: true,
@@ -20,6 +22,7 @@ export const partSelect = {
   branchSalePrice: true,
   costPrice: true,
   reorderLevel: true,
+  warranty: true,
   isActive: true,
   brand: { select: { id: true, name: true } },
   deviceModel: { select: { id: true, name: true } },
@@ -190,10 +193,29 @@ function categoryFields(data: { category?: string | null; subcategory?: string |
   };
 }
 
+const OPENING_STOCK = 'Opening stock';
+
+/**
+ * Puts the opening stock of a new part on the shelf of one branch, straight away for everyone who can add parts.
+ * This is the one way a branch storekeeper adds stock without approval; it is in the ledger and the audit log.
+ */
+async function addOpeningStock(tx: Prisma.TransactionClient, part: { id: string; code: string }, branchId: string, quantity: number, unitCost: number | null | undefined, actor: Actor) {
+  const m = await applyMovement(tx, { partId: part.id, branchId, type: 'RECEIPT', quantity, unitCost, reference: OPENING_STOCK, actorId: actor.sub });
+  await recordAudit(
+    { actorId: actor.sub, action: 'stock.received', entityType: 'part', entityId: part.id, branchId, metadata: { code: part.code, quantity, balanceAfter: m.balanceAfter, reference: OPENING_STOCK }, ip: actor.ip },
+    tx,
+  );
+}
+
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
-  const { branchId: _ignored, code: typed, categories: _links, fits: _fits, ...rest } = data;
+  const { branchId: _ignored, code: typed, categories: _links, fits: _fits, openingStock, openingStockBranchId, ...rest } = data;
+  const stockBranch = branchId ?? actor.branchId ?? openingStockBranchId;
+  if (openingStock) {
+    if (!stockBranch) throw HttpError.badRequest('Invalid request', { openingStock: ['Pick the branch that has this stock'] });
+    assertBranchAccess(actor, stockBranch);
+  }
   const fit = fitFields(data);
   const fields = { ...rest, ...categoryFields(data), ...fit?.columns, ...(fit?.rows.length && { fits: { create: fit.rows } }) };
   // A blank code gets the next free number; retry if someone else took it at the same moment.
@@ -214,6 +236,7 @@ export async function create(data: PartCreateData, actor: Actor) {
             copiedTo++;
           }
         }
+        if (openingStock && stockBranch) await addOpeningStock(tx, row, stockBranch, openingStock, data.costPrice, actor);
         await recordAudit(
           { actorId: actor.sub, action: 'part.created', entityType: 'part', entityId: row.id, metadata: { ...data, code, copiedTo }, ip: actor.ip },
           tx,

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
+import { PART_WARRANTY_OPTIONS, partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
 import { Combobox } from '@/components/ui/Combobox';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
@@ -17,12 +17,14 @@ import { focusNextField } from '@/lib/enter-to-next';
 const COLOURS = ['Black', 'White', 'Blue', 'Green', 'Gold', 'Silver', 'Grey', 'Red', 'Purple', 'Pink', 'Yellow', 'Orange'];
 
 /** Add or edit a spare part (used by the Parts Catalogue). */
-export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone }: {
+export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBranchId, onDone }: {
   part?: PartDto;
   branchId: string | null;
   scope: { scope: string; branchId?: string };
   /** Brand and model to start a new part with (Parts Catalogue). */
   defaults?: { brandId: string | null; deviceModelId: string | null };
+  /** Branch whose shelf the opening stock of a new part goes to; blank = none picked yet. */
+  stockBranchId?: string;
   onDone: () => void;
 }) {
   const save = useSave<PartCreateData>('parts');
@@ -38,6 +40,8 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
       branchSalePrice: part?.branchSalePrice ?? ('' as unknown as number),
       costPrice: part?.costPrice ?? ('' as unknown as number),
       reorderLevel: part?.reorderLevel ?? 1,
+      warranty: (part?.warranty ?? '') as PartCreateInput['warranty'],
+      openingStock: '',
     },
   });
   // Every phone the part fits (none = any phone). Starts with the catalogue's brand / model for a new part.
@@ -77,15 +81,16 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
         id: part?.id,
         data: {
           ...data,
+          ...(!part && { openingStockBranchId: stockBranchId || null }),
           categories: links.filter((l) => l.category.trim()),
           fits: fits.filter((f) => f.brandId).map((f) => ({ brandId: f.brandId, deviceModelId: f.deviceModelId })),
         },
       },
       {
         onSuccess: () => {
-          toast.success(part ? 'Part updated' : 'Part added');
+          toast.success(part ? 'Part updated' : data.openingStock ? `Part added with ${data.openingStock} in stock` : 'Part added');
           if (!again) return onDone();
-          reset({ code: '', name: '', color: '', branchId: scopeBranch, sellingPrice: '' as unknown as number, branchSalePrice: '' as unknown as number, costPrice: '' as unknown as number, reorderLevel: 1 });
+          reset({ code: '', name: '', color: '', branchId: scopeBranch, sellingPrice: '' as unknown as number, branchSalePrice: '' as unknown as number, costPrice: '' as unknown as number, reorderLevel: 1, warranty: '' as PartCreateInput['warranty'], openingStock: '' });
           void nextCode.refetch().then((r) => {
             if (r.data && !getValues('code')) setValue('code', r.data.code);
           });
@@ -104,84 +109,32 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
     void submit(true)();
   };
 
+  const removeLink = (i: number) => setLinks((cur) => cur.filter((_, j) => j !== i));
+  const removeFit = (i: number) => setFits((cur) => cur.filter((_, j) => j !== i));
+  const fitNames = (i: number) => ({ brand: i ? `Brand ${i + 1}` : 'Brand', model: i ? `Model ${i + 1}` : 'Model' });
+
   return (
-    <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number is filled in; change it if you like'}>
+    <form onSubmit={onSubmit} className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-3">
+      <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number; change it if you like'}>
         <input {...register('code')} className={`${inputClass} font-mono uppercase`} placeholder={nextCode.isLoading ? 'Loading…' : 'Auto'} />
       </Field>
-      <Field label="Part name" required error={errors.name?.message}>
-        <input {...register('name')} autoFocus className={inputClass} placeholder="e.g. Display – Galaxy S24 OG" />
-      </Field>
-      <div className="sm:col-span-2">
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-sm font-medium text-slate-700">Categories</span>
-          <span className="text-xs text-slate-500">Optional · a part can be in several · manage the list under Store → Part Categories</span>
-        </div>
-        <div className="space-y-2">
-          {shownLinks.map((l, i) => {
-            const subs = subOptionsOf(l.category);
-            return (
-              <div key={i} className="flex items-center gap-2">
-                <select
-                  value={l.category}
-                  onChange={(e) => {
-                    const category = e.target.value;
-                    const from = e.currentTarget;
-                    setLink(i, { category, subcategory: null });
-                    if (!category) return;
-                    // Next step: its subcategory list opens; with no subcategories, move on to the next field.
-                    setTimeout(() => {
-                      const sub = document.getElementById(`${formId}-sub-${i}`) as HTMLSelectElement | null;
-                      if (sub && subOptionsOf(category).length) {
-                        sub.focus();
-                        try {
-                          sub.showPicker();
-                        } catch {
-                          /* older browsers: focus is enough */
-                        }
-                      } else focusNextField(sub ?? from);
-                    }, 0);
-                  }}
-                  aria-label={`Category ${i + 1}`}
-                  className={inputClass}
-                >
-                  <option value="">Pick a category</option>
-                  {l.category && !catOptions.some((c) => sameName(c, l.category)) && <option value={l.category}>{l.category}</option>}
-                  {catOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                {l.category && <select
-                  id={`${formId}-sub-${i}`}
-                  value={l.subcategory ?? ''}
-                  onChange={(e) => setLink(i, { ...l, subcategory: e.target.value || null })}
-                  aria-label={`Subcategory ${i + 1}`}
-                  className={inputClass}
-                >
-                  <option value="">No subcategory</option>
-                  {l.subcategory && !subs.some((s) => sameName(s, l.subcategory!)) && <option value={l.subcategory}>{l.subcategory}</option>}
-                  {subs.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>}
-                <button
-                  type="button"
-                  onClick={() => setLinks((cur) => cur.filter((_, j) => j !== i))}
-                  disabled={!links.length}
-                  aria-label={`Remove category ${i + 1}`}
-                  className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 disabled:invisible"
-                >
-                  <X className="size-4" aria-hidden />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={() => setLinks((cur) => [...(cur.length ? cur : [blankLink]), blankLink])}
-          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
-        >
-          <Plus className="size-4" aria-hidden /> Add category
-        </button>
-      </div>
-      <Field label="Colour" error={errors.color?.message} hint="Optional, e.g. Black, Blue">
+      {shownLinks.map((l, i) => (
+        <CategoryFields
+          key={i}
+          id={`${formId}-sub-${i}`}
+          index={i}
+          link={l}
+          categories={catOptions}
+          subcategoriesOf={subOptionsOf}
+          autoFocus={i === 0 && !part}
+          onChange={(next) => setLink(i, next)}
+          onRemove={shownLinks.length > 1 ? () => removeLink(i) : undefined}
+        />
+      ))}
+      <AddRow label="Add another category" hint="A part can be in several" onClick={() => setLinks((cur) => [...(cur.length ? cur : [blankLink]), blankLink])} />
+
+      <FitFields names={fitNames(0)} fit={shownFits[0]!} brands={brands} onChange={(next) => setFit(0, next)} onRemove={shownFits.length > 1 ? () => removeFit(0) : undefined} />
+      <Field label="Colour" error={errors.color?.message}>
         <SuggestInput
           value={watch('color') ?? ''}
           onChange={(v) => setValue('color', v, { shouldDirty: true, shouldValidate: !!errors.color })}
@@ -190,90 +143,181 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, onDone 
           aria-label="Colour"
         />
       </Field>
-      <div className="sm:col-span-2">
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-sm font-medium text-slate-700">Fits these phones</span>
-          <span className="text-xs text-slate-500">Optional · leave blank for any phone · model blank = any model of the brand</span>
-        </div>
-        <div className="space-y-2">
-          {shownFits.map((f, i) => (
-            <FitRow
-              key={i}
-              index={i}
-              fit={f}
-              brands={brands}
-              onChange={(next) => setFit(i, next)}
-              onRemove={fits.length ? () => setFits((cur) => cur.filter((_, j) => j !== i)) : undefined}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => setFits((cur) => [...(cur.length ? cur : [blankFit]), blankFit])}
-          className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
-        >
-          <Plus className="size-4" aria-hidden /> Add brand / model
-        </button>
-        {errors.deviceModelId?.message && <p className="mt-1 text-xs text-red-600">{errors.deviceModelId.message}</p>}
-      </div>
-      <Field label="Customer Rate (₹)" required error={errors.sellingPrice?.message} hint="Final selling rate to customer">
-        <input {...register('sellingPrice')} inputMode="decimal" className={inputClass} />
+      {shownFits.slice(1).map((f, j) => (
+        <FitFields key={j + 1} extra names={fitNames(j + 1)} fit={f} brands={brands} onChange={(next) => setFit(j + 1, next)} onRemove={() => removeFit(j + 1)} />
+      ))}
+      <AddRow label="Add another brand / model" hint="Keep “Any phone” if it fits every phone" onClick={() => setFits((cur) => [...(cur.length ? cur : [blankFit]), blankFit])} />
+      {errors.deviceModelId?.message && <p className="text-xs text-red-600 sm:col-span-3">{errors.deviceModelId.message}</p>}
+
+      <Field label="Part name" required error={errors.name?.message}>
+        <input {...register('name')} {...(part && { 'data-autofocus': true })} className={inputClass} placeholder="e.g. Charging board OG" />
       </Field>
-      <Field label="Branch Sale Rate (₹)" error={errors.branchSalePrice?.message} hint="Rate charged by Main Store to branches">
-        <input {...register('branchSalePrice')} inputMode="decimal" className={inputClass} />
+      <Field label="Warranty" error={errors.warranty?.message}>
+        <select {...register('warranty')} className={inputClass}>
+          <option value="">Not set</option>
+          {PART_WARRANTY_OPTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+        </select>
       </Field>
       <Field label="Purchase Rate (₹)" error={errors.costPrice?.message} hint="Actual purchase cost">
         <input {...register('costPrice')} inputMode="decimal" className={inputClass} />
       </Field>
+
+      <Field label="Branch Sale Rate (₹)" error={errors.branchSalePrice?.message} hint="Main Store to branches">
+        <input {...register('branchSalePrice')} inputMode="decimal" className={inputClass} />
+      </Field>
+      <Field label="Customer Sale Rate (₹)" required error={errors.sellingPrice?.message} hint="Final rate to the customer">
+        <input {...register('sellingPrice')} inputMode="decimal" className={inputClass} />
+      </Field>
+      {!part && (
+        <Field
+          label="Opening stock"
+          error={errors.openingStock?.message}
+          hint={!stockBranchId ? 'Pick a branch on the page first' : 'Pieces you have right now'}
+        >
+          <input {...register('openingStock')} type="number" min={0} disabled={!stockBranchId} placeholder="0" className={inputClass} />
+        </Field>
+      )}
       <Field label="Low-stock alert at" error={errors.reorderLevel?.message}>
         <input {...register('reorderLevel')} type="number" min={0} className={inputClass} />
       </Field>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-3">
         <FormActions onCancel={onDone} loading={save.isPending} pending={pending} onSaveAndAdd={part ? undefined : onSaveAndAdd} />
       </div>
     </form>
   );
 }
 
-/** One phone the part fits: brand (type to search) and model of that brand (blank = any model). */
-function FitRow({ index, fit, brands, onChange, onRemove }: {
+function AddRow({ label, hint, onClick }: { label: string; hint: string; onClick: () => void }) {
+  return (
+    <div className="-mt-1 flex flex-wrap items-center gap-x-2 sm:col-span-3">
+      <button type="button" onClick={onClick} className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline">
+        <Plus className="size-4" aria-hidden /> {label}
+      </button>
+      <span className="text-xs text-slate-500">{hint}</span>
+    </div>
+  );
+}
+
+const labelClass = 'mb-1 block text-sm font-medium text-slate-700';
+
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title="Remove" className="shrink-0 rounded-full p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
+      <X className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+/** One category the part is listed under, and its subcategory: two cells of the form grid. */
+function CategoryFields({ id, index, link, categories, subcategoriesOf, autoFocus, onChange, onRemove }: {
+  /** Id of the subcategory list. */
+  id: string;
   index: number;
+  link: PartCategoryLink;
+  categories: string[];
+  subcategoriesOf: (category: string) => string[];
+  autoFocus?: boolean;
+  onChange: (l: PartCategoryLink) => void;
+  onRemove?: () => void;
+}) {
+  const has = (list: string[], name: string) => list.some((x) => x.trim().toLowerCase() === name.trim().toLowerCase());
+  const subs = subcategoriesOf(link.category);
+  const no = index ? ` ${index + 1}` : '';
+  return (
+    <>
+      <label className={`block ${index ? 'sm:col-start-2' : ''}`}>
+        <span className={labelClass}>Category{no}</span>
+        <select
+          value={link.category}
+          {...(autoFocus && { 'data-autofocus': true })}
+          onChange={(e) => {
+            const category = e.target.value;
+            const from = e.currentTarget;
+            onChange({ category, subcategory: null });
+            if (!category) return;
+            // Next step: its subcategory list opens; with no subcategories, move on to the next field.
+            setTimeout(() => {
+              const sub = document.getElementById(id) as HTMLSelectElement | null;
+              if (sub && subcategoriesOf(category).length) {
+                sub.focus();
+                try {
+                  sub.showPicker();
+                } catch {
+                  /* older browsers: focus is enough */
+                }
+              } else focusNextField(from);
+            }, 0);
+          }}
+          className={inputClass}
+        >
+          <option value="">Pick a category</option>
+          {link.category && !has(categories, link.category) && <option value={link.category}>{link.category}</option>}
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </label>
+      <div>
+        <label htmlFor={id} className={labelClass}>Sub-category{no}</label>
+        <div className="flex items-center gap-1">
+          <select id={id} value={link.subcategory ?? ''} onChange={(e) => onChange({ ...link, subcategory: e.target.value || null })} disabled={!subs.length && !link.subcategory} className={inputClass}>
+            <option value="">{!link.category ? 'Pick a category first' : 'No sub-category'}</option>
+            {link.subcategory && !has(subs, link.subcategory) && <option value={link.subcategory}>{link.subcategory}</option>}
+            {subs.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          {onRemove && <RemoveButton label={`Remove category ${index + 1}`} onClick={onRemove} />}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** One phone the part fits, as two cells of the form grid: brand (type to search) and model (blank = any model). */
+function FitFields({ names, fit, brands, extra, onChange, onRemove }: {
+  names: { brand: string; model: string };
   fit: { brandId: string; deviceModelId: string | null; brandName?: string; modelName?: string };
   brands: BrandDto[];
+  /** A second, third … phone: starts on its own line. */
+  extra?: boolean;
   onChange: (f: { brandId: string; deviceModelId: string | null }) => void;
-  /** Omitted for the blank starter row (nothing to remove). */
   onRemove?: () => void;
 }) {
   const modelRef = useRef<HTMLInputElement>(null);
   const { items: models } = useOptions<ModelDto>('models', { brandId: fit.brandId }, { enabled: !!fit.brandId });
-  const brandOptions = brands.map((b) => ({ value: b.id, label: b.name }));
-  if (fit.brandId && !brands.some((b) => b.id === fit.brandId)) brandOptions.unshift({ value: fit.brandId, label: fit.brandName ?? 'Selected brand' });
-  const modelOptions = [{ value: '', label: 'Any model of this brand' }, ...models.map((m) => ({ value: m.id, label: m.name }))];
+  const brandOptions = [{ value: '', label: 'Any phone' }, ...brands.map((b) => ({ value: b.id, label: b.name }))];
+  if (fit.brandId && !brands.some((b) => b.id === fit.brandId)) brandOptions.push({ value: fit.brandId, label: fit.brandName ?? 'Selected brand' });
+  const modelOptions = [{ value: '', label: 'Any model of this brand' }, ...(fit.brandId ? models : []).map((m) => ({ value: m.id, label: m.name }))];
   if (fit.deviceModelId && !models.some((m) => m.id === fit.deviceModelId)) modelOptions.push({ value: fit.deviceModelId, label: fit.modelName ?? 'Selected model' });
   return (
-    <div className="flex items-center gap-2">
-      <div className="min-w-0 flex-1" aria-label={`Brand ${index + 1}`}>
+    <>
+      <div className={extra ? 'sm:col-start-1' : ''}>
+        <span className={labelClass}>{names.brand}</span>
         <Combobox
           value={fit.brandId}
           onChange={(v) => {
             onChange({ brandId: v, deviceModelId: null });
             // Next step: the model list of this brand opens.
             if (v) setTimeout(() => modelRef.current?.focus(), 0);
-          }} placeholder="Type brand, e.g. Samsung" options={brandOptions} />
-      </div>
-      {fit.brandId && <div className="min-w-0 flex-1" aria-label={`Model ${index + 1}`}>
-        <Combobox
-          value={fit.deviceModelId ?? ''}
-          onChange={(v) => onChange({ brandId: fit.brandId, deviceModelId: v || null })}
-          inputRef={modelRef}
-          placeholder="Any model · type to pick one"
-          emptyText="Model not found"
-          options={modelOptions}
+          }}
+          placeholder="Type brand, e.g. Vivo"
+          options={brandOptions}
         />
-      </div>}
-      <button type="button" onClick={onRemove} disabled={!onRemove} aria-label={`Remove phone ${index + 1}`} title="Remove" className="rounded-full p-1.5 disabled:invisible text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
-        <X className="size-4" aria-hidden />
-      </button>
-    </div>
+      </div>
+      <div>
+        <span className={labelClass}>{names.model}</span>
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <Combobox
+              value={fit.deviceModelId ?? ''}
+              onChange={(v) => onChange({ brandId: fit.brandId, deviceModelId: v || null })}
+              inputRef={modelRef}
+              disabled={!fit.brandId}
+              placeholder={fit.brandId ? 'Any model · type to pick one' : 'Pick a brand first'}
+              emptyText="Model not found"
+              options={fit.brandId ? modelOptions : []}
+            />
+          </div>
+          {onRemove && <RemoveButton label={`Remove ${names.brand}`} onClick={onRemove} />}
+        </div>
+      </div>
+    </>
   );
 }

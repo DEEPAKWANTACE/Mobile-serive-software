@@ -1,4 +1,5 @@
 import {
+  parseLink,
   ROLES,
   roundMoney,
   type ConsumptionReportDto,
@@ -9,9 +10,11 @@ import {
   type InventoryReportQuery,
   type RedistributionSuggestionDto,
 } from '@msm/shared';
+import type { Prisma } from '../../generated/prisma/client.ts';
 import { businessRange, businessToday } from '../../lib/business-date.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
+import { fitsFilter } from '../parts/parts.service.ts';
 
 function scopeBranch(actor: Actor, requested?: string) {
   if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.CENTRAL_STOREKEEPER) return requested;
@@ -25,22 +28,76 @@ function periodBounds(query: InventoryReportQuery) {
   return { from, to, range: businessRange(from, to) };
 }
 
-function partFilter(query: InventoryReportQuery) {
+function partFilter(query: InventoryReportQuery): Prisma.PartWhereInput {
+  const phones = [
+    ...(query.deviceModelId?.length ? [fitsFilter({ deviceModelId: query.deviceModelId })] : []),
+    ...(query.brandId?.length ? [fitsFilter({ brandId: query.brandId })] : []),
+  ];
   return {
     isActive: true,
-    ...(query.brandId && { brandId: query.brandId }),
-    ...(query.deviceModelId && { deviceModelId: query.deviceModelId }),
+    ...(phones.length && { OR: phones }),
     ...(query.partId && { id: query.partId }),
     ...(query.color && { color: { contains: query.color, mode: 'insensitive' as const } }),
-    ...(query.category && { category: { contains: query.category, mode: 'insensitive' as const } }),
   };
 }
+
+/** What `placer` and `listedIn` need to know about a part. */
+const placeSelect = {
+  branchId: true,
+  category: true,
+  subcategory: true,
+  categories: true,
+  fits: {
+    select: { brandId: true, deviceModelId: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+    orderBy: { sortOrder: 'asc' },
+  },
+  hiddenIn: { select: { branchId: true } },
+} satisfies Prisma.PartSelect;
+type Placeable = Prisma.PartGetPayload<{ select: typeof placeSelect }>;
+
+const same = (a: string | null, b: string | null) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+
+/**
+ * Where a part sits in Category → Sub-Category → Brand → Model, or null when the category filter leaves it out.
+ * A part can have several categories and phones but is counted once: under the first one the filters ask for,
+ * else under its main one.
+ */
+async function placer(query: InventoryReportQuery) {
+  const wanted = query.links?.map(parseLink) ?? [];
+  const models = new Set(query.deviceModelId);
+  const brands = new Set(query.brandId);
+  const brandsOfModels = new Set(
+    models.size ? (await prisma.deviceModel.findMany({ where: { id: { in: [...models] } }, select: { brandId: true } })).map((m) => m.brandId) : [],
+  );
+  return (p: Placeable) => {
+    const links = p.categories.length ? p.categories.map(parseLink) : p.category ? [{ category: p.category, subcategory: p.subcategory }] : [];
+    const link = wanted.length
+      ? links.find((l) => wanted.some((w) => same(w.category, l.category) && (!w.subcategory || same(w.subcategory, l.subcategory))))
+      : links[0];
+    if (wanted.length && !link) return null;
+    const fit =
+      p.fits.find((f) => f.deviceModelId && models.has(f.deviceModelId)) ??
+      p.fits.find((f) => brands.has(f.brandId) || (!f.deviceModelId && brandsOfModels.has(f.brandId))) ??
+      p.fits[0];
+    return {
+      category: link?.category ?? null,
+      subcategory: link?.subcategory ?? null,
+      brand: fit?.brand.name ?? null,
+      model: fit?.deviceModel?.name ?? null,
+    };
+  };
+}
+
+/** Is the part in this branch's own list: shared (and not hidden there) or the branch's own, not another branch's copy? */
+const listedIn = (p: Placeable, branchId: string) =>
+  p.branchId === branchId || (p.branchId === null && !p.hiddenIn.some((h) => h.branchId === branchId));
 
 // ─── A. Inventory Report ────────────────────────────────────────────────────
 
 export async function inventoryReport(query: InventoryReportQuery, actor: Actor): Promise<InventoryReportDto> {
   const branchId = scopeBranch(actor, query.branchId);
   const { range } = periodBounds(query);
+  const place = await placer(query);
 
   const [branches, parts, stocks, movements] = await Promise.all([
     prisma.branch.findMany({
@@ -54,15 +111,12 @@ export async function inventoryReport(query: InventoryReportQuery, actor: Actor)
         id: true,
         code: true,
         name: true,
-        category: true,
-        subcategory: true,
         color: true,
         reorderLevel: true,
         costPrice: true,
         branchSalePrice: true,
         sellingPrice: true,
-        brand: { select: { name: true } },
-        deviceModel: { select: { name: true } },
+        ...placeSelect,
       },
       orderBy: { code: 'asc' },
     }),
@@ -93,14 +147,16 @@ export async function inventoryReport(query: InventoryReportQuery, actor: Actor)
     }
   }
 
+  const placed = parts.flatMap((p) => { const at = place(p); return at ? [{ p, at }] : []; });
   const rows: InventoryReportDto['rows'] = [];
   for (const b of branches) {
-    for (const p of parts) {
+    for (const { p, at } of placed) {
       const k = `${b.id}:${p.id}`;
       const availableQty = stockMap.get(k) ?? 0;
       const receivedInPeriod = receivedMap.get(k) ?? 0;
       const dispatchedInPeriod = dispatchedMap.get(k) ?? 0;
-      if (!branchId && availableQty === 0 && receivedInPeriod === 0 && dispatchedInPeriod === 0) continue;
+      // One branch: its whole list, even with no stock. Otherwise only what the branch holds or moved.
+      if (!(branchId && listedIn(p, b.id)) && availableQty === 0 && receivedInPeriod === 0 && dispatchedInPeriod === 0) continue;
 
       const purchaseRate = p.costPrice?.toNumber() ?? 0;
       const branchSaleRate = p.branchSalePrice?.toNumber() ?? purchaseRate;
@@ -112,10 +168,7 @@ export async function inventoryReport(query: InventoryReportQuery, actor: Actor)
         partId: p.id,
         code: p.code,
         name: p.name,
-        brand: p.brand?.name ?? null,
-        model: p.deviceModel?.name ?? null,
-        category: p.category,
-        subcategory: p.subcategory,
+        ...at,
         color: p.color,
         branchId: b.id,
         branchCode: b.code,
@@ -157,6 +210,7 @@ export async function consumptionReport(query: InventoryReportQuery, actor: Acto
   const { from, to, range } = periodBounds(query);
   const daysInPeriod = Math.max(1, Math.round((new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / 86_400_000) + 1);
   const now = Date.now();
+  const place = await placer(query);
 
   const [branches, parts, stocks, periodMovements, postPeriodMovements, lastUses, openRequests] = await Promise.all([
     prisma.branch.findMany({
@@ -172,8 +226,7 @@ export async function consumptionReport(query: InventoryReportQuery, actor: Acto
         name: true,
         color: true,
         reorderLevel: true,
-        brand: { select: { name: true } },
-        deviceModel: { select: { name: true } },
+        ...placeSelect,
       },
       orderBy: { code: 'asc' },
     }),
@@ -232,9 +285,10 @@ export async function consumptionReport(query: InventoryReportQuery, actor: Acto
     pendingMap.set(k, (pendingMap.get(k) ?? 0) + r.quantity);
   }
 
+  const placed = parts.flatMap((p) => { const at = place(p); return at ? [{ p, at }] : []; });
   const rows: ConsumptionReportRowDto[] = [];
   for (const b of branches) {
-    for (const p of parts) {
+    for (const { p, at } of placed) {
       const k = `${b.id}:${p.id}`;
       const currentQty = currentMap.get(k) ?? 0;
       const closingStock = currentQty - (postDeltaMap.get(k) ?? 0);
@@ -242,7 +296,7 @@ export async function consumptionReport(query: InventoryReportQuery, actor: Acto
       const stockReceived = receivedMap.get(k) ?? 0;
       const quantityConsumed = consumedMap.get(k) ?? 0;
       const pendingRequirements = pendingMap.get(k) ?? 0;
-      if (!branchId && currentQty === 0 && stockReceived === 0 && quantityConsumed === 0 && pendingRequirements === 0) continue;
+      if (!(branchId && listedIn(p, b.id)) && currentQty === 0 && stockReceived === 0 && quantityConsumed === 0 && pendingRequirements === 0) continue;
 
       const totalAvailable = Math.max(0, openingStock) + stockReceived;
       const lastAt = lastUseMap.get(k) ?? null;
@@ -260,8 +314,8 @@ export async function consumptionReport(query: InventoryReportQuery, actor: Acto
         partId: p.id,
         code: p.code,
         name: p.name,
-        brand: p.brand?.name ?? null,
-        model: p.deviceModel?.name ?? null,
+        brand: at.brand,
+        model: at.model,
         color: p.color,
         branchId: b.id,
         branchCode: b.code,

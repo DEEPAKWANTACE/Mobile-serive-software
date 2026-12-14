@@ -36,6 +36,10 @@ const categoryLinkSchema = z.object({
   subcategory: optionalText(100).transform((v) => v || null),
 });
 
+/** Warranty a spare part comes with, shown next to its name. */
+export const PART_WARRANTY_OPTIONS = ['No warranty', '7 days', '15 days', '30 days', '3 months', '6 months', '1 year'] as const;
+export type PartWarranty = (typeof PART_WARRANTY_OPTIONS)[number];
+
 const partBaseSchema = z.object({
   branchId: z.uuid().nullish(),
   code: partCode,
@@ -53,11 +57,16 @@ const partBaseSchema = z.object({
   branchSalePrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   costPrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   reorderLevel: z.coerce.number().int().min(0).max(100_000).default(1),
+  warranty: z.preprocess((v) => (v === '' ? null : v), z.enum(PART_WARRANTY_OPTIONS).nullish()).optional(),
 });
 
 /** Code left blank → the server gives the lowest free number (1, 2, 3 …). Colour is optional. */
 export const partCreateSchema = partBaseSchema.extend({
   code: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), partCode.optional()),
+  /** Pieces already on the shelf when the part is added; they go to the ledger of one branch only. */
+  openingStock: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.coerce.number('Enter a number').int('Whole number').min(0, 'Cannot be negative').max(100_000).optional()).optional(),
+  /** Branch that holds the opening stock of a shared part (Super Admin); others use their own branch. */
+  openingStockBranchId: z.uuid().nullish(),
 });
 export const partUpdateSchema = partBaseSchema.partial().extend({ isActive: z.boolean().optional() });
 export const partListQuerySchema = listQuerySchema.extend({
@@ -93,6 +102,7 @@ export type PartDto = {
   branchSalePrice: number | null;
   costPrice: number | null;
   reorderLevel: number;
+  warranty: string | null;
   isActive: boolean;
 };
 
