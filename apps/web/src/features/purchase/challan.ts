@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import type { SupplyDto } from '@msm/shared';
+import { supplyCounted, type SupplyDto } from '@msm/shared';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { openPrintWindow, writeTable } from '@/lib/print-table';
 import { downloadXlsx } from '@/lib/xlsx';
@@ -14,10 +14,13 @@ export const SUPPLY_LINE_STATUS: Record<SupplyDto['lines'][number]['status'], st
   CANCELLED: 'Cancelled',
 };
 
+/** Part name with its colour, e.g. "Y20 BACK PANEL (Black)". */
+export const productOf = (l: { product: string; color: string | null }) => `${l.product}${l.color ? ` (${l.color})` : ''}`;
+
 const HEADERS = ['Part code', 'Product', 'Quantity', 'Rate', 'Amount', 'Status', 'Received qty'];
 
 const rows = (c: SupplyDto) =>
-  c.lines.map((l) => [l.partCode, l.product, l.quantity, l.rate, l.amount, SUPPLY_LINE_STATUS[l.status], l.status === 'RECEIVED' ? (l.receivedQuantity ?? l.quantity) : '']);
+  c.lines.map((l) => [l.partCode, productOf(l), l.quantity, l.rate, l.amount, SUPPLY_LINE_STATUS[l.status], supplyCounted(l) ?? '']);
 
 export function printChallan(c: SupplyDto) {
   const win = openPrintWindow();

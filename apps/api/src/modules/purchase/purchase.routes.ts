@@ -12,9 +12,9 @@ import {
   supplierCreateSchema,
   supplierUpdateSchema,
   supplyCreateSchema,
-  supplyListQuerySchema,
+  supplyPageQuerySchema,
   type PoPageQuery,
-  type SupplyListQuery,
+  type SupplyPageQuery,
 } from '@msm/shared';
 import { actorOf } from '../../lib/request-context.ts';
 import { authorize } from '../../middleware/authorize.ts';
@@ -65,8 +65,8 @@ export const centralRoutes = Router();
 centralRoutes.get('/overview', supplier, async (req, res) => {
   res.json(await service.overview(actorOf(req)));
 });
-centralRoutes.get('/supplies', everyone, validate({ query: supplyListQuerySchema }), async (req, res) => {
-  res.json(await service.supplies(res.locals.query as SupplyListQuery, actorOf(req)));
+centralRoutes.get('/supplies/page', everyone, validate({ query: supplyPageQuerySchema }), async (req, res) => {
+  res.json(await service.supplies(res.locals.query as SupplyPageQuery, actorOf(req)));
 });
 centralRoutes.post('/supplies', supplier, validate({ body: supplyCreateSchema }), async (req, res) => {
   res.status(201).json(await service.supply(req.body, actorOf(req)));

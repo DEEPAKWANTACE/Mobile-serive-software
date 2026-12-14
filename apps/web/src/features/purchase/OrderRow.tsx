@@ -4,14 +4,14 @@ import { PO_STATUS_LABELS, PO_TYPED_CODE, type PurchaseOrderDto } from '@msm/sha
 import { Button } from '@/components/ui/Button';
 import { IconAction } from '@/components/ui/IconAction';
 import { formatCurrency, formatDate, formatDateTime, timeAgo } from '@/lib/format';
-import { exportChallan, printChallan, SUPPLY_LINE_STATUS } from './challan';
+import { exportChallan, printChallan, productOf, SUPPLY_LINE_STATUS } from './challan';
 import { PoStageBadge } from './PoStageBadge';
 
 export type OrderAction = 'send' | 'accept' | 'supply' | 'reject' | 'close' | 'remark';
 export type Line = PurchaseOrderDto['lines'][number];
 
 const SOURCE = { AUTO_JOB: 'From a job', MANUAL: 'Picked parts', CONSUMPTION: 'From parts used' } as const;
-const partText = (l: Line) => `${l.product}${l.color ? ` (${l.color})` : ''}`;
+const partText = (l: Line) => productOf(l);
 
 /** One purchase order as a row: what was ordered and how far it is, opening to its parts, challans and history. */
 export function OrderRow({ order: po, isSupplier, isBranch, open, onToggle, tick, busy, onAction, onChoosePart }: {
@@ -166,7 +166,7 @@ function Details({ order: po, onChoosePart }: { order: PurchaseOrderDto; onChoos
                 <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
                   {s.lines.map((l) => (
                     <li key={l.transferId}>
-                      <span className="font-mono font-semibold">{l.partCode}</span> {l.product} × {l.quantity} at {formatCurrency(l.rate)}: {SUPPLY_LINE_STATUS[l.status]}
+                      <span className="font-mono font-semibold">{l.partCode}</span> {productOf(l)} × {l.quantity} at {formatCurrency(l.rate)}: {SUPPLY_LINE_STATUS[l.status]}
                       {l.receivedQuantity !== null && l.receivedQuantity !== l.quantity && <span className="font-medium text-rose-700"> ({l.receivedQuantity} arrived{l.discrepancyNote && `: ${l.discrepancyNote}`})</span>}
                     </li>
                   ))}

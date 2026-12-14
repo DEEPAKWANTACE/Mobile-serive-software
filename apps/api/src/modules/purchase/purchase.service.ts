@@ -1,6 +1,9 @@
 import {
   PO_TYPED_CODE,
   PO_VIEWS,
+  SUPPLY_VIEWS,
+  supplyCounted,
+  supplyState,
   roundMoney,
   ROLES,
   type CentralOverviewDto,
@@ -17,10 +20,14 @@ import {
   type PurchaseOrderDto,
   type SupplyCreateData,
   type SupplyDto,
-  type SupplyListQuery,
+  type SupplyPageDto,
+  type SupplyPageQuery,
+  type SupplyState,
+  type SupplyTotals,
+  type SupplyView,
 } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
-import { businessRange, businessToday, optionalBusinessRange } from '../../lib/business-date.ts';
+import { businessToday, optionalBusinessRange } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { assertCan } from '../../lib/permissions.ts';
 import { prisma } from '../../lib/prisma.ts';
@@ -83,7 +90,7 @@ const supplySelect = {
       status: true,
       receivedQuantity: true,
       discrepancyNote: true,
-      part: { select: { code: true, name: true } },
+      part: { select: { code: true, name: true, color: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } } },
     },
     orderBy: { part: { code: 'asc' } },
   },
@@ -97,6 +104,7 @@ function toSupplyDto(s: Prisma.StockSupplyGetPayload<{ select: typeof supplySele
       partId: l.partId,
       partCode: l.part.code,
       product: l.part.name,
+      color: l.part.color,
       quantity: l.quantity,
       rate,
       amount: roundMoney(l.quantity * rate),
@@ -147,11 +155,10 @@ type PoRecord = Prisma.PurchaseOrderGetPayload<{ select: typeof poSelect }>;
 /** A short receipt puts the missing quantity back on the pending list; a cancelled line was never supplied. */
 function progressOf(lines: PoRowDto[], supplies: SupplyDto[]): PoProgressDto[] {
   const sent = supplies.flatMap((s) => s.lines).filter((l) => l.status !== 'CANCELLED');
-  const counted = (l: SupplyDto['lines'][number]) => l.status === 'RECEIVED' || l.status === 'PARTIALLY_RECEIVED';
   return lines.map((line) => {
     const mine = sent.filter((l) => l.partId === line.partId);
-    const supplied = mine.reduce((n, l) => n + (counted(l) ? (l.receivedQuantity ?? l.quantity) : l.quantity), 0);
-    const received = mine.reduce((n, l) => n + (counted(l) ? (l.receivedQuantity ?? l.quantity) : 0), 0);
+    const supplied = mine.reduce((n, l) => n + (supplyCounted(l) ?? l.quantity), 0);
+    const received = mine.reduce((n, l) => n + (supplyCounted(l) ?? 0), 0);
     return { partId: line.partId, ordered: line.quantity, supplied, received, pending: Math.max(0, line.quantity - supplied) };
   });
 }
@@ -271,6 +278,8 @@ export async function pageOfOrders(query: PoPageQuery, actor: Actor): Promise<Po
 
 /** Has the branch counted in everything it ordered? Decides whether a receipt finishes the order. */
 export async function fullyReceived(id: string, tx: Prisma.TransactionClient) {
+  // Locks the order, so of two lines counted in at the same moment the second one sees the first.
+  await tx.$queryRaw`SELECT 1 FROM purchase_orders WHERE id = ${id}::uuid FOR UPDATE`;
   return (await loadPo(id, tx)).progress.every((p) => p.received >= p.ordered);
 }
 
@@ -540,16 +549,64 @@ export async function supply(data: SupplyCreateData, actor: Actor): Promise<Supp
   });
 }
 
-/** Challans in a period: the supply report, and each branch's received history. */
-export async function supplies(query: SupplyListQuery, actor: Actor): Promise<SupplyDto[]> {
+function supplyTotals(list: SupplyDto[]): SupplyTotals {
+  const t: SupplyTotals = { challans: list.length, sent: 0, sentValue: 0, received: 0, receivedValue: 0, inTransit: 0 };
+  for (const l of list.flatMap((c) => c.lines)) {
+    if (l.status === 'CANCELLED') continue;
+    const counted = supplyCounted(l);
+    t.sent += l.quantity;
+    t.sentValue += l.amount;
+    if (counted === null) t.inTransit += l.quantity;
+    else {
+      t.received += counted;
+      t.receivedValue += counted * l.rate;
+    }
+  }
+  return { ...t, sentValue: roundMoney(t.sentValue), receivedValue: roundMoney(t.receivedValue) };
+}
+
+/** Supplies page: challans with search, filters, tabs with counts and totals. Branches see only their own. */
+export async function supplies(query: SupplyPageQuery, actor: Actor): Promise<SupplyPageDto> {
   const branchId = seesAllOrders(actor) ? query.branchId : orderingBranch(actor);
-  const rows = await prisma.stockSupply.findMany({
-    where: { createdAt: businessRange(query.from, query.to), ...(branchId && { toBranchId: branchId }) },
-    orderBy: { createdAt: 'desc' },
-    take: 1000,
-    select: supplySelect,
-  });
-  return rows.map(toSupplyDto);
+  const [rows, partFilter] = await Promise.all([
+    prisma.stockSupply.findMany({
+      where: { createdAt: optionalBusinessRange(query.from, query.to), ...(branchId && { toBranchId: branchId }) },
+      orderBy: { createdAt: 'desc' },
+      take: 5000,
+      select: supplySelect,
+    }),
+    partFilterOf({ ...query, search: undefined }),
+  ]);
+  const parts = partFilter && new Set((await prisma.part.findMany({ where: partFilter, select: { id: true } })).map((p) => p.id));
+  const words = query.search?.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
+  const IN_VIEW: Record<SupplyView, (s: SupplyState) => boolean> = {
+    all: () => true,
+    transit: (s) => s === 'TRANSIT' || s === 'PART',
+    short: (s) => s === 'SHORT',
+    done: (s) => s === 'DONE',
+  };
+  const found = rows
+    .filter((r) => {
+      if (parts && !r.lines.some((l) => parts.has(l.partId))) return false;
+      const text = [r.challanNumber, r.purchaseOrder?.poNumber, r.toBranch.name, r.toBranch.code, r.note, r.createdBy.name, ...r.lines.flatMap((l) => [l.part.code, l.part.name, l.part.color, l.part.brand?.name, l.part.deviceModel?.name])].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    })
+    .map(toSupplyDto)
+    .map((dto) => ({ dto, state: supplyState(dto) }));
+  const counts = Object.fromEntries(SUPPLY_VIEWS.map((v) => [v, found.filter((x) => IN_VIEW[v](x.state)).length])) as SupplyPageDto['counts'];
+  const matching = found.filter((x) => IN_VIEW[query.view](x.state)).map((x) => x.dto);
+  const branches = new Map<string, SupplyDto[]>();
+  for (const c of matching) branches.set(c.branch.id, [...(branches.get(c.branch.id) ?? []), c]);
+  const page = Math.min(query.page, Math.max(1, Math.ceil(matching.length / query.pageSize)));
+  return {
+    items: matching.slice((page - 1) * query.pageSize, page * query.pageSize),
+    total: matching.length,
+    page,
+    pageSize: query.pageSize,
+    counts,
+    totals: supplyTotals(matching),
+    byBranch: [...branches.values()].map((list) => ({ branch: list[0]!.branch, ...supplyTotals(list) })).sort((a, b) => a.branch.name.localeCompare(b.branch.name)),
+  };
 }
 
 export async function overview(actor: Actor): Promise<CentralOverviewDto> {

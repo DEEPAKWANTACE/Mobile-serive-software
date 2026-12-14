@@ -256,6 +256,7 @@ export type SupplyLineDto = {
   partId: string;
   partCode: string;
   product: string;
+  color: string | null;
   quantity: number;
   rate: number;
   amount: number;
@@ -313,8 +314,34 @@ export const supplyCreateSchema = z.object({
 });
 export type SupplyCreateData = z.output<typeof supplyCreateSchema>;
 
-export const supplyListQuerySchema = z.object({ from: businessDate, to: businessDate, branchId: z.uuid().optional() });
-export type SupplyListQuery = z.output<typeof supplyListQuerySchema>;
+/** Tabs of the supplies page: `transit` still has parts on the way, `short` arrived with pieces missing. */
+export const SUPPLY_VIEWS = ['all', 'transit', 'short', 'done'] as const;
+export type SupplyView = (typeof SUPPLY_VIEWS)[number];
+export const supplyPageQuerySchema = stockLogQuerySchema.extend({ view: z.enum(SUPPLY_VIEWS).default('all') });
+export type SupplyPageQuery = z.output<typeof supplyPageQuerySchema>;
+
+/** Where a challan stands, from its lines. `PART` = some lines counted in, others still on the way. */
+export type SupplyState = 'TRANSIT' | 'PART' | 'SHORT' | 'DONE' | 'CANCELLED';
+export function supplyState({ lines }: Pick<SupplyDto, 'lines'>): SupplyState {
+  const live = lines.filter((l) => l.status !== 'CANCELLED');
+  if (!live.length) return 'CANCELLED';
+  if (live.some((l) => l.status === 'SENT')) return live.every((l) => l.status === 'SENT') ? 'TRANSIT' : 'PART';
+  return live.some((l) => l.status === 'PARTIALLY_RECEIVED') ? 'SHORT' : 'DONE';
+}
+/** Pieces of a line the branch counted in: null while it is on the way or cancelled. */
+export const supplyCounted = (l: SupplyLineDto) => (l.status === 'RECEIVED' || l.status === 'PARTIALLY_RECEIVED' ? (l.receivedQuantity ?? l.quantity) : null);
+
+export type SupplyTotals = { challans: number; sent: number; sentValue: number; received: number; receivedValue: number; inTransit: number };
+export type SupplyPageDto = {
+  items: SupplyDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<SupplyView, number>;
+  /** Of every listed challan, not just this page. Cancelled lines are not counted. */
+  totals: SupplyTotals;
+  byBranch: (SupplyTotals & { branch: SupplyDto['branch'] })[];
+};
 
 export type CentralOverviewDto = {
   newOrders: number;
