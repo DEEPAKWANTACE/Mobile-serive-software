@@ -33,6 +33,7 @@ import { toQueryString, useOptions } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
 import { PartForm } from './PartForm';
 import { BrandsDrawer } from './parts/BrandsDrawer';
+import { ColourGroup } from './parts/ColourGroup';
 import { FilterField, PageNumbers, RateRange, SearchBox } from './parts/filters';
 import { PartRow } from './parts/PartRow';
 import { PartsBulkBar } from './parts/PartsBulkBar';
@@ -159,7 +160,20 @@ export function PartsCatalogPage() {
   const rows = parts.data?.items ?? [];
   const total = parts.data?.total ?? 0;
   const counts = parts.data?.counts ?? {};
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalGroups = parts.data?.totalGroups ?? 0;
+  const pages = Math.max(1, Math.ceil(totalGroups / PAGE_SIZE));
+  /** Colours of one part, listed under one row that opens. */
+  const groups: { key: string; parts: PartLookupDto[] }[] = [];
+  for (const p of rows) {
+    if (groups.at(-1)?.key === p.group) groups.at(-1)!.parts.push(p);
+    else groups.push({ key: p.group, parts: [p] });
+  }
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const toggleGroup = (key: string) => {
+    const next = new Set(openGroups);
+    if (!next.delete(key)) next.add(key);
+    setOpenGroups(next);
+  };
   const shownPage = parts.data?.page ?? page;
 
   // ── Filters ──
@@ -226,6 +240,32 @@ export function PartsCatalogPage() {
     if (!next.delete(id)) next.add(id);
     setSelected(next);
   };
+  const tickGroup = (ids: string[]) => {
+    const all = ids.every((id) => selected.has(id));
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (all) next.delete(id);
+      else next.add(id);
+    }
+    setSelected(next);
+  };
+  const partRow = (p: PartLookupDto, inGroup = false) => (
+    <PartRow
+      key={p.id}
+      part={p}
+      manages={canEdit}
+      canEdit={canEditRow(p) && view !== 'hidden'}
+      canHide={hideable(p)}
+      hiddenView={view === 'hidden'}
+      inGroup={inGroup}
+      checked={selected.has(p.id)}
+      onCheck={() => tick(p.id)}
+      onEdit={() => setDialog({ kind: 'part', part: p })}
+      onStockIn={isStore && !isBranchStorekeeper ? () => setDialog({ kind: 'receive', part: p }) : undefined}
+      onAdjust={isStore ? () => setDialog({ kind: 'adjust', part: p }) : undefined}
+      adjustLabel={isBranchStorekeeper ? 'Request adjustment' : 'Adjust stock'}
+    />
+  );
 
   return (
     <div>
@@ -314,29 +354,31 @@ export function PartsCatalogPage() {
               <span className="pl-wide">Stock</span>
               <span className={`pl-wide ${canEdit ? '' : 'text-right'}`}>{canEdit ? 'Rates' : 'Customer rate'}</span>
             </div>
-            {rows.map((p) => (
-              <PartRow
-                key={p.id}
-                part={p}
-                manages={canEdit}
-                canEdit={canEditRow(p) && view !== 'hidden'}
-                canHide={hideable(p)}
-                hiddenView={view === 'hidden'}
-                checked={selected.has(p.id)}
-                onCheck={() => tick(p.id)}
-                onEdit={() => setDialog({ kind: 'part', part: p })}
-                onStockIn={isStore && !isBranchStorekeeper ? () => setDialog({ kind: 'receive', part: p }) : undefined}
-                onAdjust={isStore ? () => setDialog({ kind: 'adjust', part: p }) : undefined}
-                adjustLabel={isBranchStorekeeper ? 'Request adjustment' : 'Adjust stock'}
-              />
-            ))}
+            {groups.map((g) => {
+              if (g.parts.length === 1) return partRow(g.parts[0]!);
+              const ids = g.parts.filter((p) => canEditRow(p) || hideable(p)).map((p) => p.id);
+              return (
+                <ColourGroup
+                  key={g.key}
+                  parts={g.parts}
+                  manages={canEdit}
+                  open={openGroups.has(g.key)}
+                  onToggle={() => toggleGroup(g.key)}
+                  tickable={ids.length}
+                  ticked={ids.filter((id) => selected.has(id)).length}
+                  onTick={() => tickGroup(ids)}
+                >
+                  {g.parts.map((p) => partRow(p, true))}
+                </ColourGroup>
+              );
+            })}
           </div>
         )}
 
         <PartsBulkBar rows={rows} selected={selected} onSelectedChange={setSelected} categories={cats.data ?? []} canHide={canHide} hiddenView={view === 'hidden'}>
           {filtersButton('md:hidden')}
           <p className="hidden text-sm text-slate-500 md:block">
-            {total ? `${num((shownPage - 1) * PAGE_SIZE + 1)}–${num(Math.min(total, shownPage * PAGE_SIZE))} of ${num(total)}` : 'No parts'}
+            {total ? `${num((shownPage - 1) * PAGE_SIZE + 1)}–${num(Math.min(totalGroups, shownPage * PAGE_SIZE))} of ${num(totalGroups)}${totalGroups < total ? ` (${plural(total, 'part')} with colours)` : ''}` : 'No parts'}
             {canEdit && total > 0 && <span className="hidden xl:inline"> · Tick parts to change them together</span>}
           </p>
           <PageNumbers page={shownPage} pages={pages} onChange={goTo} />

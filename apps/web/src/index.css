@@ -361,6 +361,8 @@ html[data-theme] .sticky-cell-edge { box-shadow: inset -1px 0 0 var(--app-line);
 .pl-row.pl-view { grid-template: "prod price" auto "stock stock" auto / minmax(0, 1fr) auto; }
 .pl-head { grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; padding-block: 0.65rem; background: var(--app-bg-2); color: var(--app-muted); font-size: 0.8rem; }
 .pl-head.pl-view, .pl-wide { display: none; }
+/* Colours of one part, opened under its row. */
+.pl-group { background: color-mix(in srgb, var(--app-signal) 5%, transparent); box-shadow: inset 3px 0 0 var(--app-signal); }
 .pl-act { grid-area: act; display: flex; flex-direction: column; gap: 0.15rem; }
 @container pl (min-width: 40rem) {
   .pl-row { grid-template: "chk prod price act" auto "chk stock price act" auto / 1.25rem minmax(0, 1fr) 19.5rem auto; column-gap: 1.1rem; row-gap: 0.5rem; padding: 0.9rem 1rem; align-items: center; }

@@ -386,7 +386,7 @@ export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promis
   const [slim, stocks, hiddenRows] = await Promise.all([
     prisma.part.findMany({
       where,
-      select: { id: true, code: true, name: true, color: true, isActive: true, categories: true, reorderLevel: true, sellingPrice: true, costPrice: true, createdAt: true },
+      select: { id: true, code: true, name: true, color: true, isActive: true, categories: true, reorderLevel: true, sellingPrice: true, costPrice: true, createdAt: true, fits: { select: { brandId: true, deviceModelId: true }, orderBy: { sortOrder: 'asc' }, take: 1 } },
     }),
     branchId ? prisma.partStock.findMany({ where: { branchId }, select: { partId: true, quantity: true } }) : [],
     branchId ? prisma.branchHiddenPart.findMany({ where: { branchId }, select: { partId: true } }) : [],
@@ -426,16 +426,25 @@ export async function catalogue(query: PartCatalogueQuery, actor: Actor): Promis
     'price-desc': (a, b) => b.price - a.price || byName(a, b),
   };
   const matching = rows.filter(tabs[query.view] ?? tabs.all!).sort(order[query.sort]);
+  // Each colour is a part of its own; the same name for the same (main) phone is listed as one group, placed where
+  // its first colour falls in the chosen order.
+  const groups = new Map<string, string[]>();
+  for (const p of matching) {
+    const key = [p.name.trim().replace(/\s+/g, ' ').toLowerCase(), p.fits[0]?.brandId ?? '', p.fits[0]?.deviceModelId ?? ''].join('|');
+    groups.set(key, [...(groups.get(key) ?? []), p.id]);
+  }
   // A page that no longer exists (filters changed, parts removed) falls back to the last one.
-  const page = Math.min(query.page, Math.max(1, Math.ceil(matching.length / query.pageSize)));
-  const ids = matching.slice((page - 1) * query.pageSize, page * query.pageSize).map((p) => p.id);
+  const page = Math.min(query.page, Math.max(1, Math.ceil(groups.size / query.pageSize)));
+  const shown = [...groups].slice((page - 1) * query.pageSize, page * query.pageSize).flatMap(([group, list]) => list.map((id) => ({ id, group })));
+  const ids = shown.map((s) => s.id);
   const full = new Map((ids.length ? await prisma.part.findMany({ where: { id: { in: ids } }, select: partSelect }) : []).map((r) => [r.id, r]));
   return {
-    items: ids.flatMap((id) => {
+    items: shown.flatMap(({ id, group }) => {
       const r = full.get(id);
-      return r ? [{ ...toPartDto(r), ...(!manages && { costPrice: null, branchSalePrice: null }), stock: branchId ? (stockOf.get(id) ?? 0) : null }] : [];
+      return r ? [{ ...toPartDto(r), group, ...(!manages && { costPrice: null, branchSalePrice: null }), stock: branchId ? (stockOf.get(id) ?? 0) : null }] : [];
     }),
     total: matching.length,
+    totalGroups: groups.size,
     page,
     pageSize: query.pageSize,
     counts,

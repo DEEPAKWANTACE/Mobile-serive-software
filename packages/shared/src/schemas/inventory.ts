@@ -141,7 +141,13 @@ export type PartDto = {
 /** Part looked up by code, with stock at the caller's (or requested) branch. */
 export type PartLookupDto = PartDto & { stock: number | null };
 /** One page of the catalogue, plus how many parts each tab has with the same filters (only the tabs the viewer may open). */
-export type PartCatalogueDto = Paginated<PartLookupDto> & { counts: Partial<Record<PartCatalogueView, number>> };
+export type PartCatalogueDto = Omit<Paginated<PartLookupDto>, 'items'> & {
+  /** Colours of one part follow each other and share `group`; a page never splits them. */
+  items: (PartLookupDto & { group: string })[];
+  /** Rows once colours are grouped: what `page` and `pageSize` count (`total` counts parts). */
+  totalGroups: number;
+  counts: Partial<Record<PartCatalogueView, number>>;
+};
 
 export const partLookupQuerySchema = z.object({ code: partCode, branchId: z.uuid().optional() });
 

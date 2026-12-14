@@ -58,12 +58,19 @@ function assertStore(actor: Actor, branchId: string) {
 
 // ─── Stock ──────────────────────────────────────────────────────────────────
 
-/** Every active part with its quantity at the branch (0 when never stocked). */
+/**
+ * The branch's own parts list (its own parts and the shared ones it has not deleted) with the quantity there, 0 when
+ * never stocked: the same list as the Parts Catalogue. Other branches keep their own copies of a part, so those are
+ * left out unless this branch really holds some.
+ */
 export async function stock(query: StockListQuery, actor: Actor) {
   const branchId = viewBranch(actor, query.branchId);
   const where: Prisma.PartWhereInput = {
     isActive: true,
-    ...(query.search && { OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }),
+    AND: [
+      { OR: [{ branchId }, { branchId: null, hiddenIn: { none: { branchId } } }, { stocks: { some: { branchId, quantity: { not: 0 } } } }] },
+      ...(query.search ? [{ OR: [{ code: contains(query.search) }, { name: contains(query.search) }] }] : []),
+    ],
   };
   const parts = await prisma.part.findMany({
     where,

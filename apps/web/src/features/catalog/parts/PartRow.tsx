@@ -10,10 +10,10 @@ import { useSave } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
 import { DeletePartButton, HidePartButton } from './rowActions';
 
-const phonesOf = (p: PartLookupDto) => (p.fits.length ? p.fits.map((f) => `${f.brand.name} ${f.model?.name ?? '(any model)'}`).join(' · ') : 'Any phone');
+export const phonesOf = (p: PartLookupDto) => (p.fits.length ? p.fits.map((f) => `${f.brand.name} ${f.model?.name ?? '(any model)'}`).join(' · ') : 'Any phone');
 
 /** One part of the catalogue list: a card on phones, two lines on tablets, one line when there is room (`.pl` in index.css). */
-export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, checked, onCheck, onEdit, onStockIn, onAdjust, adjustLabel }: {
+export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, inGroup, checked, onCheck, onEdit, onStockIn, onAdjust, adjustLabel }: {
   part: PartLookupDto;
   /** Keeps the parts list: sees every rate and the row's buttons. Others get a plain look-up row. */
   manages: boolean;
@@ -21,6 +21,8 @@ export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, checke
   /** Shared part that this branch may delete from its own lists. */
   canHide: boolean;
   hiddenView: boolean;
+  /** Listed under its part as one of the colours: the colour is the title. */
+  inGroup?: boolean;
   checked: boolean;
   onCheck: () => void;
   onEdit: () => void;
@@ -28,10 +30,10 @@ export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, checke
   onAdjust?: () => void;
   adjustLabel: string;
 }) {
-  const name = `${p.code} ${p.name}`;
+  const name = `${p.code} ${p.name}${p.color ? ` (${p.color})` : ''}`;
   const categories = p.categories.map(linkLabel).join(', ');
   const phones = phonesOf(p);
-  const title = <span className="line-clamp-2 font-medium break-words text-slate-900">{p.name}</span>;
+  const title = <span className="line-clamp-2 font-medium break-words text-slate-900">{inGroup ? (p.color ?? 'No colour') : p.name}</span>;
   return (
     <div className={`pl-row ${manages ? '' : 'pl-view'}`} data-checked={checked || undefined}>
       {manages && (
@@ -43,7 +45,7 @@ export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, checke
         {canEdit ? <button type="button" onClick={onEdit} title="Edit part" className="block max-w-full text-left underline-offset-4 hover:underline">{title}</button> : title}
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="max-w-full rounded bg-slate-100 px-1.5 py-0.5 font-mono font-semibold break-all text-slate-700">{p.code}</span>
-          {p.color && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{p.color}</span>}
+          {p.color && !inGroup && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{p.color}</span>}
           {p.warranty && <span className="rounded-full bg-emerald-50 px-2 py-0.5 whitespace-nowrap text-emerald-700">{p.warranty === 'No warranty' ? p.warranty : `${p.warranty} warranty`}</span>}
         </div>
         <p className="pl-narrow mt-1 text-xs text-slate-500"><span className="line-clamp-2">{[phones, categories].filter(Boolean).join(' · ')}</span></p>
@@ -90,8 +92,8 @@ export function PartRow({ part: p, manages, canEdit, canHide, hiddenView, checke
   );
 }
 
-type RateKey = 'costPrice' | 'branchSalePrice' | 'sellingPrice';
-const RATES: [RateKey, string][] = [['costPrice', 'Purchase ₹'], ['branchSalePrice', 'Branch ₹'], ['sellingPrice', 'Customer ₹']];
+export type RateKey = 'costPrice' | 'branchSalePrice' | 'sellingPrice';
+export const RATES: [RateKey, string][] = [['costPrice', 'Purchase ₹'], ['branchSalePrice', 'Branch ₹'], ['sellingPrice', 'Customer ₹']];
 const text = (v: number | null) => (v === null ? '' : String(v));
 
 /** The three rates of one part, changed right in the list. Give it a key made of the saved rates. */
