@@ -13,7 +13,7 @@ import type { Line } from './OrderRow';
  * Picks the catalogue part for a line that was only typed on a job ("Og combo"). Starts with the parts of the job's
  * phone; the list holds the ordering branch's parts, with what the Central Store has of each.
  */
-export function ChoosePartForm({ order, line, isBranch, onDone }: { order: PurchaseOrderDto; line: Line; isBranch: boolean; onDone: () => void }) {
+export function ChoosePartForm({ order, line, isBranch, onDone }: { order: Pick<PurchaseOrderDto, 'id' | 'poNumber' | 'branchId' | 'job'>; line: Line; isBranch: boolean; onDone: () => void }) {
   const queryClient = useQueryClient();
   const asked = line.typed ?? line.product;
   /** The phone, for a line not matched yet; a chosen part's own model otherwise. */

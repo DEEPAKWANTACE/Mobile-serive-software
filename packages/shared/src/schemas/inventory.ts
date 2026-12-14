@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
 import { priceAmount } from './catalog.js';
+import type { JobStatus } from './jobs.js';
+import type { PoRowDto, PoStatus } from './manager.js';
 import { listQuerySchema, optionalText, queryBoolean, queryList, type Paginated } from './common.js';
 
 /** Roles that run a branch store (receive, adjust, issue parts). */
@@ -288,10 +290,14 @@ export const JOB_PART_STATUS_LABELS: Record<JobPartStatus, string> = {
 
 export const partRequestActionSchema = z.object({ note: optionalText(300) });
 
-export const partRequestListQuerySchema = z.object({
-  branchId: z.uuid().optional(),
-  status: z.enum(['open', ...JOB_PART_STATUSES]).default('open'), // open = REQUESTED + NOT_AVAILABLE
-});
+/**
+ * Tabs of the Part Requests page: `open` waits for the store (new or not available), `ready` is open with enough stock,
+ * `waiting` is marked not available, `typed` are jobs waiting for a part that is not in the catalogue (free text),
+ * `closed` was returned or cancelled.
+ */
+export const PART_REQUEST_VIEWS = ['open', 'ready', 'waiting', 'typed', 'issued', 'closed', 'all'] as const;
+export type PartRequestView = (typeof PART_REQUEST_VIEWS)[number];
+export const partRequestListQuerySchema = stockLogQuerySchema.extend({ view: z.enum(PART_REQUEST_VIEWS).default('open') });
 export type PartRequestListQuery = z.output<typeof partRequestListQuerySchema>;
 
 export type JobPartDto = {
@@ -311,7 +317,6 @@ export type JobPartDto = {
   noteRemark: string | null;
 };
 
-/** Store queue row: a job part with its job context and current stock. */
 /** Parts a CCO / engineer can use on a job, with the branch's stock. */
 export const partStockQuerySchema = z.object({
   search: z.string().trim().max(60).optional(),
@@ -319,17 +324,37 @@ export const partStockQuerySchema = z.object({
 });
 export type PartStockOptionDto = { id: string; code: string; name: string; sellingPrice: number; stock: number };
 
-/** Jobs waiting because the engineer marked "spare not available" (shown to the store). */
+/** The job's open order to the Central Store for a missing part. */
+export type JobOrderDto = {
+  id: string;
+  poNumber: string;
+  status: PoStatus;
+  branchId: string;
+  /** Set while the order only holds typed text: the line a catalogue part can be chosen for. */
+  typedLine: PoRowDto | null;
+};
+type RequestJobDto = { id: string; jobNumber: string; device: string; status: JobStatus; engineer: string | null };
+
+/** Jobs waiting because the engineer typed a part that is not in the catalogue (shown to the store). */
 export type SpareHoldDto = {
-  job: { id: string; jobNumber: string; device: string; engineer: string | null };
+  job: RequestJobDto;
   part: string;
   note: string | null;
   since: string | null;
+  order: JobOrderDto | null;
 };
 
-export type PartRequestDto = JobPartDto & {
-  job: { id: string; jobNumber: string; device: string; status: string; engineer: string | null };
+/** Store queue row: a job part with its job context and current stock. */
+export type PartRequestDto = Omit<JobPartDto, 'part'> & {
+  part: JobPartDto['part'] & { color: string | null; brand: string | null; model: string | null };
+  job: RequestJobDto;
   stock: number;
+  order: JobOrderDto | null;
+};
+export type PartRequestPageDto = Paginated<PartRequestDto> & {
+  /** Filled on the `typed` tab, in place of `items`. */
+  holds: SpareHoldDto[];
+  counts: Record<PartRequestView, number>;
 };
 
 // ─── Stock transfers between branches ───────────────────────────────────────

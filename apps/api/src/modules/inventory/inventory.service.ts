@@ -1,12 +1,14 @@
 import type {
   BranchStoreDashboardDto,
+  JobOrderDto,
   JobStatus,
   MovementListQuery,
   PartCatalogueQuery,
   PartRequestData,
   PartRequestDto,
   PartRequestListQuery,
-  SpareHoldDto,
+  PartRequestPageDto,
+  PoRowDto,
   StockAdjustmentData,
   StockAdjustmentDecisionData,
   StockAdjustmentRequestData,
@@ -19,6 +21,7 @@ import type {
 } from '@msm/shared';
 import {
   PART_REQUEST_JOB_STATUSES,
+  PO_TYPED_CODE,
   ROLES,
   SPARE_HOLD_STATUSES,
   STOCK_MOVEMENT_TYPES,
@@ -37,7 +40,7 @@ import { recordStatus } from '../jobs/history.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { applyMovement } from './stock.ts';
 import { branchPartsWhere } from './branch-part.ts';
-import { branchStock, partFilterOf } from '../parts/parts.service.ts';
+import { branchStock, partFilterOf, searchFilter } from '../parts/parts.service.ts';
 import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { autoCreateJobPo, notifyWaitingJobsForPart } from './spare-notify.ts';
 import { anyOf } from '../../lib/query-list.ts';
@@ -275,87 +278,148 @@ export async function requestPart(jobId: string, { code, quantity, note }: PartR
   });
 }
 
-/** Store queue: open requests (requested + not available) or a given status, with current branch stock. */
-export async function requests(query: PartRequestListQuery, actor: Actor) {
+const requestJobSelect = {
+  id: true,
+  jobNumber: true,
+  status: true,
+  brand: { select: { name: true } },
+  deviceModel: { select: { name: true } },
+  manualBrand: true,
+  manualModel: true,
+  jobType: true,
+  accessoryName: true,
+  assignedEngineer: { select: { name: true } },
+  // The job's newest order that is still open (a job has at most one at a time).
+  purchaseOrders: {
+    where: { status: { notIn: ['DRAFT', 'REJECTED', 'CLOSED', 'RECEIVED'] } },
+    select: { id: true, poNumber: true, status: true, branchId: true, lines: true },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+  },
+} satisfies Prisma.JobSelect;
+type RequestJob = Prisma.JobGetPayload<{ select: typeof requestJobSelect }>;
+
+const requestJobDto = (job: RequestJob): PartRequestDto['job'] => ({
+  id: job.id,
+  jobNumber: publicJobNumber(job.jobNumber),
+  status: job.status,
+  device: job.jobType === 'ACCESSORY'
+    ? (job.accessoryName ?? 'Accessory')
+    : (job.manualBrand || job.manualModel
+        ? `${job.manualBrand ?? ''} ${job.manualModel ?? ''}`.trim()
+        : `${job.brand?.name ?? ''} ${job.deviceModel?.name ?? ''}`.trim()) || 'Mobile',
+  engineer: job.assignedEngineer?.name ?? null,
+});
+
+/** The job's open order; with `partId`, only when it is for that part. */
+function jobOrderDto(job: RequestJob, partId?: string): JobOrderDto | null {
+  const po = job.purchaseOrders[0];
+  if (!po) return null;
+  const lines = po.lines as unknown as PoRowDto[];
+  if (partId && !lines.some((l) => l.partId === partId)) return null;
+  return { id: po.id, poNumber: po.poNumber, status: po.status, branchId: po.branchId, typedLine: lines.find((l) => l.partCode === PO_TYPED_CODE) ?? null };
+}
+
+/** Every word must match the job: its number, phone or engineer. */
+const jobWord = (w: string): Prisma.JobWhereInput => ({
+  OR: [
+    { jobNumber: contains(w) },
+    { assignedEngineer: { name: contains(w) } },
+    { brand: { name: contains(w) } },
+    { deviceModel: { name: contains(w) } },
+    { manualBrand: contains(w) },
+    { manualModel: contains(w) },
+    { accessoryName: contains(w) },
+  ],
+});
+
+/**
+ * Part Requests page. Open requests are read in full (they are few) because "ready" depends on the stock; finished
+ * ones are paged in the database. Jobs waiting for a typed part have no request to issue and come as `holds`.
+ */
+export async function requests(query: PartRequestListQuery, actor: Actor): Promise<PartRequestPageDto> {
   const branchId = storeBranch(actor, query.branchId);
   assertStore(actor, branchId);
-  const rows = await prisma.jobPart.findMany({
-    where: {
-      job: { currentBranchId: branchId },
-      status: query.status === 'open' ? { in: ['REQUESTED', 'NOT_AVAILABLE'] } : query.status,
-    },
-    select: {
-      ...jobPartSelect,
-      job: {
-        select: {
-          id: true,
-          jobNumber: true,
-          status: true,
-          brand: { select: { name: true } },
-          deviceModel: { select: { name: true } },
-          manualBrand: true,
-          manualModel: true,
-          jobType: true,
-          accessoryName: true,
-          assignedEngineer: { select: { name: true } },
-        },
-      },
-    },
-    orderBy: { requestedAt: 'asc' },
-    take: 200,
-  });
+  const words = query.search?.split(/\s+/).filter(Boolean).slice(0, 6) ?? [];
+  const range = optionalBusinessRange(query.from, query.to);
+  const base: Prisma.JobPartWhereInput = {
+    job: { currentBranchId: branchId },
+    part: await partFilterOf({ ...query, search: undefined }),
+    requestedAt: range,
+    AND: words.map((w) => ({ OR: [{ part: { AND: searchFilter(w) } }, { job: jobWord(w) }, { requestedBy: { name: contains(w) } }] })),
+  };
+  const select = {
+    ...jobPartSelect,
+    part: { select: { id: true, code: true, name: true, color: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } } },
+    job: { select: requestJobSelect },
+  } satisfies Prisma.JobPartSelect;
+  const OPEN: Prisma.JobPartWhereInput = { status: { in: ['REQUESTED', 'NOT_AVAILABLE'] } };
+  const CLOSED: Prisma.JobPartWhereInput = { status: { in: ['RETURNED', 'CANCELLED'] } };
+  const holdWhere: Prisma.JobWhereInput = {
+    currentBranchId: branchId,
+    status: 'SPARE_PENDING',
+    parts: { none: { status: 'NOT_AVAILABLE' } },
+    spareRequestedAt: range,
+    // A typed part has no catalogue category; its phone is the job's.
+    ...(query.links?.length && { id: { in: [] } }),
+    ...(query.deviceModelId?.length ? { deviceModelId: { in: query.deviceModelId } } : query.brandId?.length && { brandId: { in: query.brandId } }),
+    AND: words.map((w) => ({ OR: [...jobWord(w).OR!, { sparePart: contains(w) }] })),
+  };
+  const [open, issued, closed, all, typed] = await Promise.all([
+    prisma.jobPart.findMany({ where: { AND: [base, OPEN] }, select, orderBy: { requestedAt: 'asc' }, take: 2000 }),
+    prisma.jobPart.count({ where: { AND: [base, { status: 'ISSUED' }] } }),
+    prisma.jobPart.count({ where: { AND: [base, CLOSED] } }),
+    prisma.jobPart.count({ where: base }),
+    prisma.job.count({ where: holdWhere }),
+  ]);
+  const paged = query.view === 'issued' || query.view === 'closed' || query.view === 'all';
+  const found = paged
+    ? await prisma.jobPart.findMany({
+        where: query.view === 'all' ? base : { AND: [base, query.view === 'issued' ? { status: 'ISSUED' } : CLOSED] },
+        select,
+        orderBy: query.view === 'all' ? { requestedAt: 'desc' } : { handledAt: 'desc' },
+        ...pageArgs(query),
+      })
+    : [];
   const stocks = await prisma.partStock.findMany({
-    where: { branchId, partId: { in: [...new Set(rows.map((r) => r.part.id))] } },
+    where: { branchId, partId: { in: [...new Set([...open, ...found].map((r) => r.part.id))] } },
     select: { partId: true, quantity: true },
   });
   const qty = new Map(stocks.map((s) => [s.partId, s.quantity]));
-  return rows.map(
-    ({ job, ...r }): PartRequestDto => ({
-      ...toJobPartDto(r),
-      job: {
-        id: job.id,
-        jobNumber: publicJobNumber(job.jobNumber),
-        status: job.status,
-        device: job.jobType === 'ACCESSORY'
-          ? (job.accessoryName ?? 'Accessory')
-          : (job.manualBrand || job.manualModel
-              ? `${job.manualBrand ?? ''} ${job.manualModel ?? ''}`.trim()
-              : `${job.brand?.name ?? ''} ${job.deviceModel?.name ?? ''}`.trim()) || 'Mobile',
-        engineer: job.assignedEngineer?.name ?? null,
-      },
-      stock: qty.get(r.part.id) ?? 0,
-    }),
-  );
-}
-
-/** Jobs the engineer marked "spare not available" that have no catalogue request the store can issue. */
-export async function spareHolds(branchId: string | undefined, actor: Actor): Promise<SpareHoldDto[]> {
-  const branch = storeBranch(actor, branchId);
-  assertStore(actor, branch);
-  const rows = await prisma.job.findMany({
-    where: { currentBranchId: branch, status: 'SPARE_PENDING', parts: { none: { status: 'NOT_AVAILABLE' } } },
-    select: {
-      id: true, jobNumber: true, sparePart: true, spareRequestedAt: true, jobType: true, accessoryName: true,
-      manualBrand: true, manualModel: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } },
-      assignedEngineer: { select: { name: true } },
-      statusHistory: { where: { toStatus: 'SPARE_PENDING' }, select: { remark: true }, orderBy: { id: 'desc' }, take: 1 },
-    },
-    orderBy: { spareRequestedAt: 'asc' },
-    take: 200,
+  const toDto = ({ job, part, ...r }: (typeof open)[number]): PartRequestDto => ({
+    ...toJobPartDto({ ...r, part }),
+    part: { id: part.id, code: part.code, name: part.name, color: part.color, brand: part.brand?.name ?? null, model: part.deviceModel?.name ?? null },
+    job: requestJobDto(job),
+    stock: qty.get(part.id) ?? 0,
+    order: jobOrderDto(job, part.id),
   });
-  return rows.map((j) => ({
-    job: {
-      id: j.id,
-      jobNumber: publicJobNumber(j.jobNumber),
-      device: j.jobType === 'ACCESSORY'
-        ? (j.accessoryName ?? 'Accessory')
-        : (j.manualBrand || j.manualModel ? `${j.manualBrand ?? ''} ${j.manualModel ?? ''}`.trim() : `${j.brand?.name ?? ''} ${j.deviceModel?.name ?? ''}`.trim()) || 'Mobile',
-      engineer: j.assignedEngineer?.name ?? null,
-    },
-    part: j.sparePart ?? 'Spare part',
-    note: j.statusHistory[0]?.remark ?? null,
-    since: j.spareRequestedAt?.toISOString() ?? null,
-  }));
+  const openRows = open.map(toDto);
+  const ready = openRows.filter((r) => r.stock >= r.quantity);
+  const waiting = openRows.filter((r) => r.status === 'NOT_AVAILABLE');
+  const counts = { open: open.length, ready: ready.length, waiting: waiting.length, typed, issued, closed, all };
+  const total = counts[query.view];
+  if (query.view === 'typed') {
+    const holds = await prisma.job.findMany({
+      where: holdWhere,
+      select: { ...requestJobSelect, sparePart: true, spareRequestedAt: true, statusHistory: { where: { toStatus: 'SPARE_PENDING' }, select: { remark: true }, orderBy: { id: 'desc' }, take: 1 } },
+      orderBy: { spareRequestedAt: 'asc' },
+      ...pageArgs(query),
+    });
+    return {
+      ...toPage<PartRequestDto>([], total, query),
+      holds: holds.map((j) => ({
+        job: requestJobDto(j),
+        part: j.sparePart ?? 'Spare part',
+        note: j.statusHistory[0]?.remark ?? null,
+        since: j.spareRequestedAt?.toISOString() ?? null,
+        order: jobOrderDto(j),
+      })),
+      counts,
+    };
+  }
+  const start = (query.page - 1) * query.pageSize;
+  const items = paged ? found.map(toDto) : (query.view === 'ready' ? ready : query.view === 'waiting' ? waiting : openRows).slice(start, start + query.pageSize);
+  return { ...toPage(items, total, query), holds: [], counts };
 }
 
 async function loadJobPart(id: string) {
@@ -364,6 +428,7 @@ async function loadJobPart(id: string) {
     select: {
       id: true,
       status: true,
+      noteStatus: true,
       quantity: true,
       requestedById: true,
       part: { select: { id: true, code: true, name: true } },
@@ -381,9 +446,10 @@ async function setStatus(
   to: 'ISSUED' | 'NOT_AVAILABLE' | 'RETURNED' | 'CANCELLED',
   actor: Actor,
   note?: string | null,
+  also?: Prisma.JobPartWhereInput,
 ) {
   const { count } = await tx.jobPart.updateMany({
-    where: { id, status: { in: from } },
+    where: { id, status: { in: from }, ...also },
     data: { status: to, handledById: actor.sub, handledAt: new Date(), ...(note && { note }) },
   });
   if (!count) throw HttpError.conflict('This request was just updated by someone else. Refresh and try again.');
@@ -473,9 +539,12 @@ export async function returnToStock(id: string, note: string | null | undefined,
   const jp = await loadJobPart(id);
   assertStore(actor, jp.job.currentBranchId);
   if (jp.status !== 'ISSUED') throw HttpError.conflict('Only issued parts can be returned');
+  // A Return Note puts the unused pieces back itself: returning the part as well would count them twice.
+  if (jp.noteStatus === 'SUBMITTED') throw HttpError.conflict('The engineer sent a return note for this part. It is waiting for the Branch Manager');
+  if (jp.noteStatus === 'APPROVED') throw HttpError.conflict('The return note for this part is approved, so its unused pieces are already back in stock');
 
   return prisma.$transaction(async (tx) => {
-    await setStatus(tx, id, ['ISSUED'], 'RETURNED', actor, note);
+    await setStatus(tx, id, ['ISSUED'], 'RETURNED', actor, note, { noteStatus: { in: ['NONE', 'REJECTED'] } });
     const m = await applyMovement(tx, {
       partId: jp.part.id,
       branchId: jp.job.currentBranchId,

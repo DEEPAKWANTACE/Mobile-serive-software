@@ -54,7 +54,7 @@ inventoryRoutes.post('/adjustment-requests/:id/decide', store, validate({ params
 inventoryRoutes.get('/movements', store, validate({ query: movementListQuerySchema }), controller.movements);
 
 // Part requests from engineers
-inventoryRoutes.get('/part-requests', store, validate({ query: partRequestListQuerySchema }), controller.requests);
+inventoryRoutes.get('/part-requests/page', store, validate({ query: partRequestListQuerySchema }), controller.requests);
 inventoryRoutes.post('/part-requests/:id/issue', store, validate({ params: idParamSchema, body: partRequestActionSchema }), controller.issue);
 inventoryRoutes.post(
   '/part-requests/:id/not-available',
@@ -74,10 +74,6 @@ inventoryRoutes.post(
   validate({ params: idParamSchema }),
   controller.cancel,
 );
-
-inventoryRoutes.get('/spare-holds', store, async (req, res) => {
-  res.json(await service.spareHolds(typeof req.query.branchId === 'string' ? req.query.branchId : undefined, actorOf(req)));
-});
 
 // Stock transfers between branches
 inventoryRoutes.get('/transfer-list', store, validate({ query: stockTransferListQuerySchema }), async (req, res) => {

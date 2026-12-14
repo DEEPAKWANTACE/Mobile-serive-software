@@ -371,6 +371,22 @@ export async function searchParts(actor: Actor, search: string, requested?: stri
 }
 
 /**
+ * The waiting job gets the store request it would have had if the engineer had picked the part from the catalogue, so
+ * the store can issue it when it arrives (and the job goes on). Choosing again moves that request to the new part.
+ */
+async function requestChosenPart(tx: Prisma.TransactionClient, jobId: string, line: PoRowDto, part: { id: string; code: string; name: string; sellingPrice: number }, typed: string, actor: Actor) {
+  const job = await tx.job.findUnique({ where: { id: jobId }, select: { status: true, assignedEngineerId: true } });
+  if (job?.status !== 'SPARE_PENDING') return;
+  const moved = line.typed === undefined ? { count: 0 } : await tx.jobPart.updateMany({ where: { jobId, partId: line.partId, status: 'NOT_AVAILABLE' }, data: { partId: part.id, unitPrice: part.sellingPrice } });
+  if (!moved.count && !(await tx.jobPart.count({ where: { jobId, partId: part.id, status: { in: ['REQUESTED', 'NOT_AVAILABLE'] } } }))) {
+    await tx.jobPart.create({
+      data: { jobId, partId: part.id, quantity: line.quantity, unitPrice: part.sellingPrice, status: 'NOT_AVAILABLE', note: `Asked as “${typed}”`.slice(0, 300), requestedById: job.assignedEngineerId ?? actor.sub },
+    });
+  }
+  await tx.job.update({ where: { id: jobId }, data: { sparePart: `${part.code} – ${part.name}` } });
+}
+
+/**
  * A job's "spare not available" order may hold only typed text, which nothing can be dispatched for. The branch or the
  * Central Store puts the matching catalogue part in its place; it can be changed until something was sent for it.
  */
@@ -383,7 +399,7 @@ export async function choosePart(id: string, data: PoChoosePartData, actor: Acto
   if (!['FORWARDED', 'ACCEPTED', 'DISPATCHED', 'PARTIALLY_RECEIVED', 'UNAVAILABLE'].includes(seen.status)) throw HttpError.conflict('This order is not open any more');
   const part = await prisma.part.findFirst({
     where: { id: data.partId, isActive: true, OR: [{ branchId: null }, { branchId: seen.branchId }] },
-    select: { id: true, code: true, name: true, category: true, subcategory: true, color: true, costPrice: true, branchSalePrice: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
+    select: { id: true, code: true, name: true, category: true, subcategory: true, color: true, costPrice: true, branchSalePrice: true, sellingPrice: true, brand: { select: { name: true } }, deviceModel: { select: { name: true } } },
   });
   if (!part) throw HttpError.badRequest('Invalid request', { partId: ['Choose an active part of the ordering branch'] });
   await prisma.$transaction(async (tx) => {
@@ -402,6 +418,7 @@ export async function choosePart(id: string, data: PoChoosePartData, actor: Acto
       brand: part.brand?.name ?? null, model: part.deviceModel?.name ?? null, quantity: line.quantity, unitCost, amount: roundMoney(unitCost * line.quantity), typed,
     };
     await tx.purchaseOrder.update({ where: { id }, data: { lines: po.lines.map((l) => (l === line ? chosen : l)) } });
+    if (po.job) await requestChosenPart(tx, po.job.id, line, { ...part, sellingPrice: part.sellingPrice.toNumber() }, typed, actor);
     await tx.poRemark.create({ data: { purchaseOrderId: id, remark: `Part for “${typed}”: ${part.code} ${part.name}${part.color ? ` (${part.color})` : ''}`, status: po.status, createdById: actor.sub } });
     await recordAudit({ actorId: actor.sub, action: 'po.part_chosen', entityType: 'purchase_order', entityId: id, branchId: po.branchId, metadata: { poNumber: po.poNumber, typed, code: part.code }, ip: actor.ip }, tx);
   });
