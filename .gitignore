@@ -15,3 +15,4 @@ apps/api/uploads/
 /uploads/
 *.pdf
 /import/
+navbar.md
