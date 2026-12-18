@@ -7,6 +7,7 @@ import { JOB_STATUS_LABELS, PART_REQUEST_VIEWS, PO_STATUS_LABELS, ROLES, type Jo
 import { useBulkRun } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { IconAction } from '@/components/ui/IconAction';
@@ -19,6 +20,7 @@ import { ChoosePartForm } from '@/features/purchase/ChoosePartForm';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatDateTime, timeAgo } from '@/lib/format';
+import { fetchAllPages } from '@/lib/print-table';
 import { LogPart } from './StockLog';
 import { useStoreBranch } from './useStoreBranch';
 
@@ -54,7 +56,7 @@ const ACTIONS: Record<Kind, { title: string; button: string; done: string; place
 export function PartRequestsPage() {
   const { user } = useAuth();
   const canOpenJobs = user?.role !== ROLES.STOREKEEPER;
-  const { branchId, picker, needsBranch } = useStoreBranch();
+  const { branchId, picker, needsBranch, branchName } = useStoreBranch();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const filters = usePartFilters({ branchId, views: PART_REQUEST_VIEWS, dated: true, noun: 'request', onChange: () => setSelected(new Set()) });
   const { view, update } = filters;
@@ -101,7 +103,59 @@ export function PartRequestsPage() {
           <h1 className="text-xl font-semibold">Part Requests</h1>
           <p className="mt-0.5 text-sm text-slate-500">{data && !needsBranch ? `${plural(total, 'request')} · ${LABELS[view]}` : 'Parts the engineers asked for'}</p>
         </div>
-        {picker}
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          {picker}
+          {!needsBranch && (
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10 max-sm:flex-1"
+              load={async () => {
+                if (view === 'typed') {
+                  const first = await api.get<PartRequestPageDto>(`/inventory/part-requests/page?${toQueryString({ ...filters.query, page: 1, pageSize: 200 })}`);
+                  return {
+                    title: 'Typed Part Requests',
+                    subtitle: `${branchName || 'Branch'} · ${first.holds.length} job${first.holds.length === 1 ? '' : 's'}`,
+                    headers: ['#', 'Job', 'Device', 'Typed part', 'Note', 'Since', 'Order'],
+                    landscape: true,
+                    rows: first.holds.map((h, i) => [
+                      i + 1,
+                      h.job.jobNumber,
+                      h.job.device,
+                      h.part,
+                      h.note ?? '—',
+                      h.since ? formatDateTime(h.since) : '—',
+                      h.order ? `${h.order.poNumber} (${PO_STATUS_LABELS[h.order.status]})` : '—',
+                    ]),
+                  };
+                }
+                const all = await fetchAllPages((page) =>
+                  api.get<PartRequestPageDto>(`/inventory/part-requests/page?${toQueryString({ ...filters.query, page, pageSize: 200 })}`),
+                );
+                return {
+                  title: 'Part Requests',
+                  subtitle: `${branchName || 'Branch'} · ${LABELS[view]} · ${all.length} request${all.length === 1 ? '' : 's'}`,
+                  headers: ['#', 'Job', 'Device', 'Code', 'Part', 'Colour', 'Needed', 'In stock', 'Status', 'Requested by', 'Requested at', 'Note'],
+                  landscape: true,
+                  rows: all.map((r, i) => [
+                    i + 1,
+                    r.job.jobNumber,
+                    r.job.device,
+                    r.part.code,
+                    r.part.name,
+                    r.part.color ?? '—',
+                    r.quantity,
+                    r.stock,
+                    STATUS[r.status][0],
+                    r.requestedBy.name,
+                    formatDateTime(r.requestedAt),
+                    r.note ?? '—',
+                  ]),
+                };
+              }}
+            />
+          )}
+        </div>
       </div>
 
       {needsBranch ? (

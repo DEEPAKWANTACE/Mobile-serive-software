@@ -23,8 +23,11 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { useListState } from '@/hooks/use-list-state';
-import { useList, useSave } from '@/lib/crud';
+import { api } from '@/lib/api-client';
+import { toQueryString, useList, useSave } from '@/lib/crud';
+import { fetchAllPages } from '@/lib/print-table';
 import { handleFormError } from '@/lib/form-errors';
 import { useAuth } from '@/features/auth/auth-context';
 import { CatalogScopePicker, scopeParams } from './CatalogScopePicker';
@@ -69,7 +72,27 @@ export function FaultCategoriesPage() {
       <PageHeader
         title="Fault Categories"
         description="Groups of problems, e.g. Display, Battery, Software"
-        actions={<Button onClick={() => setEditing('new')}>Add category</Button>}
+        actions={
+          <>
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10"
+              load={async () => {
+                const rows = await fetchAllPages((page) =>
+                  api.get(`/fault-categories?${toQueryString({ ...list.params, ...scope, page, pageSize: 200 })}`),
+                ) as FaultCategoryDto[];
+                return {
+                  title: 'Fault Categories List',
+                  subtitle: `${rows.length} categor${rows.length === 1 ? 'y' : 'ies'}`,
+                  headers: ['#', 'Category', 'Faults', 'Order', 'Status', 'Scope'],
+                  rows: rows.map((c, i) => [i + 1, c.name, c.faultCount, c.sortOrder, c.isActive ? 'Active' : 'Inactive', c.isGlobal ? 'All branches' : 'Branch only']),
+                };
+              }}
+            />
+            <Button onClick={() => setEditing('new')}>Add category</Button>
+          </>
+        }
       />
       <FilterBar>
         <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />

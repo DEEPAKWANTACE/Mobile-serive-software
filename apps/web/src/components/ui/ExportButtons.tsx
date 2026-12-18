@@ -1,11 +1,12 @@
+import { useState } from 'react';
 import { Download, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { todayIso } from '@/lib/format';
-import { openPrintWindow, writeTable } from '@/lib/print-table';
+import { openPrintWindow, writeTable, type PdfCell, type PdfTableSpec } from '@/lib/print-table';
 import { downloadXlsx } from '@/lib/xlsx';
 import { Button } from './Button';
 
-export type ExportCell = string | number | null | undefined;
+export type ExportCell = PdfCell;
 const slug = (t: string) => t.replace(/\W+/g, '_').toLowerCase();
 
 /** Excel and PDF download of the table on screen. */
@@ -24,5 +25,47 @@ export function ExportButtons({ title, subtitle, headers, rows }: { title: strin
         <FileText className="size-4" /> PDF
       </Button>
     </div>
+  );
+}
+
+/** Fetches all rows on click (opening the print window synchronously to satisfy popup blockers) and renders a PDF table. */
+export function PdfExportButton({
+  label = 'Download PDF',
+  size = 'sm',
+  className = '',
+  disabled,
+  load,
+}: {
+  label?: string;
+  size?: 'sm' | 'md';
+  className?: string;
+  disabled?: boolean;
+  load: () => Promise<PdfTableSpec | null>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (busy) return;
+    const win = openPrintWindow();
+    if (!win) return toast.error('Allow pop-ups to download the PDF');
+    setBusy(true);
+    try {
+      const spec = await load();
+      if (!spec || !spec.rows.length) {
+        win.close();
+        toast.info('Nothing to export');
+        return;
+      }
+      writeTable(win, spec);
+    } catch (err) {
+      win.close();
+      toast.error(err instanceof Error ? err.message : 'Could not build the PDF');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button type="button" variant="secondary" size={size} loading={busy} disabled={disabled} onClick={() => void run()} className={`whitespace-nowrap ${className}`}>
+      <FileText className="size-4" aria-hidden /> {busy ? 'Preparing…' : label}
+    </Button>
   );
 }

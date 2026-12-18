@@ -20,7 +20,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useListState } from '@/hooks/use-list-state';
-import { useList, useSave } from '@/lib/crud';
+import { toQueryString, useList, useSave } from '@/lib/crud';
+import { fetchAllPages } from '@/lib/print-table';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { handleFormError } from '@/lib/form-errors';
 import { useAuth } from '@/features/auth/auth-context';
 import { CatalogScopePicker, scopeParams } from './CatalogScopePicker';
@@ -89,6 +91,22 @@ export function BrandsPage() {
         description="Mobile phone brands"
         actions={
           <div className="flex flex-wrap gap-2">
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10"
+              load={async () => {
+                const rows = await fetchAllPages((page) =>
+                  api.get(`/brands?${toQueryString({ ...list.params, ...scope, page, pageSize: 200 })}`),
+                ) as BrandDto[];
+                return {
+                  title: 'Brands List',
+                  subtitle: `${rows.length} brand${rows.length === 1 ? '' : 's'} · ${isSuper ? (scopeBranch ? 'Branch catalogue' : 'Global defaults') : (user?.branch?.name ?? 'All branches + branch')}`,
+                  headers: ['#', 'Brand', 'Models', 'Parts', 'Status', 'Scope'],
+                  rows: rows.map((b, i) => [i + 1, b.name, b.modelCount, b.partCount, b.isActive ? 'Active' : 'Inactive', b.isGlobal ? 'All branches' : 'Branch only']),
+                };
+              }}
+            />
             {isSuper && scopeBranch && (
               <Button
                 variant="secondary"

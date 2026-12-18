@@ -7,6 +7,7 @@ import { useBulkRun } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { Combobox } from '@/components/ui/Combobox';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
@@ -16,6 +17,7 @@ import { ListMessage, num, PAGE_SIZE, plural, StatusTabs, usePartFilters } from 
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions } from '@/lib/crud';
 import { formatCurrency, formatDateTime, timeAgo } from '@/lib/format';
+import { fetchAllPages } from '@/lib/print-table';
 import { LogPart } from './StockLog';
 import { useStoreBranch } from './useStoreBranch';
 
@@ -60,7 +62,7 @@ const CONFIRM: Partial<Record<Action, { title: string; message: (t: StockTransfe
  */
 export function StockTransfersPage() {
   const queryClient = useQueryClient();
-  const { branchId, picker, needsBranch, viewingOther, ownBranchId } = useStoreBranch();
+  const { branchId, picker, needsBranch, viewingOther, ownBranchId, branchName } = useStoreBranch();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const filters = usePartFilters({ branchId, views: STOCK_TRANSFER_VIEWS, dated: true, noun: 'transfer', onChange: () => setSelected(new Set()) });
   const { view, update } = filters;
@@ -132,6 +134,40 @@ export function StockTransfersPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           {picker}
+          {!needsBranch && (
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10 max-sm:flex-1"
+              load={async () => {
+                const all = await fetchAllPages((page) =>
+                  api.get<StockTransferListDto>(`/inventory/transfer-list?${toQueryString({ ...filters.query, page, pageSize: 200 })}`),
+                );
+                return {
+                  title: 'Stock Transfers',
+                  subtitle: `${branchName || 'Branch'} · ${LABELS[view]} · ${all.length} transfer${all.length === 1 ? '' : 's'}`,
+                  headers: ['#', 'Code', 'Part', 'Colour', 'From', 'To', 'Qty', 'Received', 'Status', 'Sent / Requested', 'Note'],
+                  landscape: true,
+                  rows: all.map((t, i) => {
+                    const ts = t.sentAt ?? t.requestedAt ?? t.approvedAt;
+                    return [
+                      i + 1,
+                      t.part.code,
+                      t.part.name,
+                      t.part.color ?? '—',
+                      `${t.from.name} (${t.from.code})`,
+                      `${t.to.name} (${t.to.code})`,
+                      t.quantity,
+                      t.receivedQuantity ?? '—',
+                      STATUS[t.status][0],
+                      ts ? formatDateTime(ts) : '—',
+                      [t.note, t.discrepancyNote, t.shortageNote].filter(Boolean).join(' · ') || '—',
+                    ];
+                  }),
+                };
+              }}
+            />
+          )}
           {!needsBranch && !viewingOther && <Button onClick={() => setRequesting(true)} className="h-10 whitespace-nowrap max-sm:flex-1"><Plus className="size-4" aria-hidden /> Request stock</Button>}
         </div>
       </div>

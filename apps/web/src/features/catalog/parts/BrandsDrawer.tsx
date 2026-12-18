@@ -4,12 +4,14 @@ import { ChevronRight, Pencil, Plus, Search } from 'lucide-react';
 import type { BrandDto, ModelDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { IconAction } from '@/components/ui/IconAction';
 import { Modal } from '@/components/ui/Modal';
-import { ApiError } from '@/lib/api-client';
-import { useList, useSave } from '@/lib/crud';
+import { api, ApiError } from '@/lib/api-client';
+import { toQueryString, useList, useSave } from '@/lib/crud';
+import { fetchAllPages } from '@/lib/print-table';
 
 type Editing = { kind: 'brand'; brand?: BrandDto } | { kind: 'model'; brand: BrandDto; model?: ModelDto } | null;
 type CanEditRow = (row: { isGlobal: boolean; branchId: string | null }) => boolean;
@@ -30,11 +32,40 @@ export function BrandsDrawer({ open, onClose, branchId, canAdd, canEditRow, onPi
   return (
     <>
       <Drawer open={open} onClose={onClose} title="Brands & models">
-        <div className="mb-3 flex gap-2">
+        <div className="mb-3 flex flex-wrap gap-2">
           <label className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search brand" aria-label="Search brand" className={`${inputClass} h-10 pl-9! max-md:text-base!`} />
           </label>
+          <PdfExportButton
+            label="PDF"
+            size="md"
+            className="h-10"
+            load={async () => {
+              const q = search.trim() || undefined;
+              const [allBrands, allModels] = await Promise.all([
+                fetchAllPages((page) => api.get(`/brands?${toQueryString({ isActive: true, search: q, branchId, page, pageSize: 200 })}`)) as Promise<BrandDto[]>,
+                fetchAllPages((page) => api.get(`/models?${toQueryString({ isActive: true, search: q, branchId, page, pageSize: 200 })}`)) as Promise<ModelDto[]>,
+              ]);
+              const byBrand = new Map<string, ModelDto[]>();
+              for (const m of allModels) byBrand.set(m.brand.id, [...(byBrand.get(m.brand.id) ?? []), m]);
+              const pdfRows: (string | number)[][] = [];
+              for (const b of allBrands) {
+                const ms = byBrand.get(b.id) ?? [];
+                if (!ms.length) {
+                  pdfRows.push([pdfRows.length + 1, b.name, '—', b.partCount]);
+                } else {
+                  for (const m of ms) pdfRows.push([pdfRows.length + 1, b.name, m.name, m.partCount]);
+                }
+              }
+              return {
+                title: 'Brands & Models List',
+                subtitle: `${allBrands.length} brand${allBrands.length === 1 ? '' : 's'} · ${allModels.length} model${allModels.length === 1 ? '' : 's'}${q ? ` · Filter: “${q}”` : ''}`,
+                headers: ['#', 'Brand', 'Model', 'Parts'],
+                rows: pdfRows,
+              };
+            }}
+          />
           {canAdd && <Button onClick={() => setEditing({ kind: 'brand' })}><Plus className="size-4" aria-hidden /> Brand</Button>}
         </div>
         {brands.isLoading ? (

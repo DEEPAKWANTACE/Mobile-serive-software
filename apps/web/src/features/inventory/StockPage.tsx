@@ -2,19 +2,21 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { History, PackagePlus, ScrollText, ShoppingCart, SlidersHorizontal, Truck, Undo2 } from 'lucide-react';
-import { ROLES, type PartCatalogueView, type PartLookupDto, type StockListDto, type StockRowDto } from '@msm/shared';
+import { ROLES, linkLabel, type PartCatalogueView, type PartLookupDto, type StockListDto, type StockRowDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { IconAction } from '@/components/ui/IconAction';
 import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/features/auth/auth-context';
 import { ColourGroup, range } from '@/features/catalog/parts/ColourGroup';
 import { PageNumbers } from '@/features/catalog/parts/filters';
-import { PartCells, partName } from '@/features/catalog/parts/PartRow';
+import { PartCells, partName, phonesOf } from '@/features/catalog/parts/PartRow';
 import { ListBar, ListBarRow } from '@/features/catalog/parts/PartsBulkBar';
 import { groupColours, ListMessage, num, PAGE_SIZE, plural, StatusTabs, useOpenGroups, usePartFilters, VIEW_LABELS } from '@/features/catalog/parts/usePartFilters';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
+import { fetchAllPages } from '@/lib/print-table';
 import { AdjustmentRequests } from './AdjustmentRequests';
 import { DirectSupply, OrderSelectedForm, StockForm, TransferForm } from './StockForms';
 import { useStoreBranch } from './useStoreBranch';
@@ -132,6 +134,43 @@ export function StockPage() {
           {picker}
           {!needsBranch && (
             <>
+              <PdfExportButton
+                label="Download PDF"
+                size="md"
+                className="h-10 max-sm:flex-1"
+                load={async () => {
+                  const all = await fetchAllPages((page) =>
+                    api.get<StockListDto>(`/inventory/stock-list?${toQueryString({ ...filters.query, page, pageSize: 200 })}`),
+                  );
+                  const place = branchName || user?.branch?.name || (isCentral ? 'Central Store' : 'Branch');
+                  const totalPieces = all.reduce((s, p) => s + Math.max(0, p.stock ?? 0), 0);
+                  const totalValue = all.reduce((s, p) => s + (p.costPrice ?? 0) * Math.max(0, p.stock ?? 0), 0);
+                  return {
+                    title: 'Stock Parts List',
+                    subtitle: `${place} · ${VIEW_LABELS[view]} · ${all.length} part${all.length === 1 ? '' : 's'} · ${totalPieces} pcs · Value ${formatCurrency(totalValue)}`,
+                    headers: ['#', 'Code', 'Part name', 'Colour', 'Compatible phones', 'Categories', 'In stock', 'Alert at', 'Purchase', 'Customer', 'Stock value', 'Warranty'],
+                    landscape: true,
+                    rows: all.map((p, i) => {
+                      const qty = p.stock ?? 0;
+                      const worth = (p.costPrice ?? 0) * Math.max(0, qty);
+                      return [
+                        i + 1,
+                        p.code,
+                        p.name,
+                        p.color ?? '—',
+                        phonesOf(p),
+                        p.categories.map(linkLabel).join(', ') || '—',
+                        qty,
+                        p.reorderLevel,
+                        p.costPrice === null ? '—' : formatCurrency(p.costPrice),
+                        formatCurrency(p.sellingPrice),
+                        formatCurrency(worth),
+                        p.warranty ?? '—',
+                      ];
+                    }),
+                  };
+                }}
+              />
               <AdjustmentRequests branchId={branchId} canApprove={canApproveAdjustments} />
               <Link to={`/store/ledger?${toQueryString({ branchId })}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium whitespace-nowrap text-slate-700 transition-all duration-150 hover:bg-slate-50 active:scale-[0.97] max-sm:flex-1">
                 <ScrollText className="size-4" aria-hidden /> Ledger

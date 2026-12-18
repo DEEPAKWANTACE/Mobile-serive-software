@@ -36,7 +36,7 @@ export function useStoreBranch() {
     /** Central looking at another store: nothing can be changed there (stock can only be recalled). */
     viewingOther: isCentral && branchId !== own,
     ownBranchId: own,
-    branchName: branch ? `${branch.name} (${branch.code})` : '',
+    branchName: branch ? `${branch.name} (${branch.code})` : (user?.branch ? `${user.branch.name} (${user.branch.code})` : ''),
     branchType: branch?.type,
   };
 }

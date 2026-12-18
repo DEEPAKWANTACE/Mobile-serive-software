@@ -27,8 +27,10 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { useListState } from '@/hooks/use-list-state';
-import { useList, useOptions, useSave } from '@/lib/crud';
+import { toQueryString, useList, useOptions, useSave } from '@/lib/crud';
+import { fetchAllPages } from '@/lib/print-table';
 import { api } from '@/lib/api-client';
 import { handleFormError } from '@/lib/form-errors';
 import { useAuth } from '@/features/auth/auth-context';
@@ -71,6 +73,22 @@ export function ModelsPage() {
         description="Phone models under each brand"
         actions={
           <>
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10"
+              load={async () => {
+                const rows = await fetchAllPages((page) =>
+                  api.get(`/models?${toQueryString({ ...list.params, ...scope, page, pageSize: 200 })}`),
+                ) as ModelDto[];
+                return {
+                  title: 'Brands & Models List',
+                  subtitle: `${rows.length} model${rows.length === 1 ? '' : 's'} · ${user?.role === ROLES.SUPER_ADMIN ? (scopeBranch ? 'Branch catalogue' : 'Global defaults') : (user?.branch?.name ?? 'All branches + branch')}`,
+                  headers: ['#', 'Brand', 'Model', 'Parts', 'Status', 'Scope'],
+                  rows: rows.map((m, i) => [i + 1, m.brand.name, m.name, m.partCount, m.isActive ? 'Active' : 'Inactive', m.isGlobal ? 'All branches' : 'Branch only']),
+                };
+              }}
+            />
             <Button variant="secondary" onClick={() => setShowImport(true)}>Bulk upload</Button>
             <Button onClick={() => setEditing('new')}>Add model</Button>
           </>

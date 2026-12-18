@@ -1,19 +1,22 @@
 import { useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Plus, Tags } from 'lucide-react';
-import { PART_CATALOGUE_VIEWS, ROLES, STORE_ROLES, type PartCatalogueDto, type PartDto, type PartLookupDto } from '@msm/shared';
+import { PART_CATALOGUE_VIEWS, ROLES, STORE_ROLES, linkLabel, type PartCatalogueDto, type PartDto, type PartLookupDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/features/auth/auth-context';
 import { StockForm } from '@/features/inventory/StockForms';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
+import { formatCurrency } from '@/lib/format';
+import { fetchAllPages } from '@/lib/print-table';
 import { PartForm } from './PartForm';
 import { BrandsDrawer } from './parts/BrandsDrawer';
 import { ColourGroup } from './parts/ColourGroup';
 import { PageNumbers } from './parts/filters';
-import { PartRow } from './parts/PartRow';
+import { PartRow, phonesOf } from './parts/PartRow';
 import { PartsBulkBar } from './parts/PartsBulkBar';
 import { groupColours, ListMessage, num, PAGE_SIZE, plural, StatusTabs, useOpenGroups, usePartFilters, VIEW_LABELS } from './parts/usePartFilters';
 
@@ -27,7 +30,7 @@ type Dialog = { kind: 'part'; part?: PartDto } | { kind: 'receive' | 'adjust'; p
 export function PartsCatalogPage() {
   const { user } = useAuth();
   const role = user?.role;
-  const { branchId, picker, isCentral, viewingOther } = useStoreBranch();
+  const { branchId, picker, isCentral, viewingOther, branchName } = useStoreBranch();
   const isGlobalEditor = role === ROLES.SUPER_ADMIN || role === ROLES.CENTRAL_STOREKEEPER;
   const canEdit = isGlobalEditor || role === ROLES.BRANCH_MANAGER || role === ROLES.STOREKEEPER;
   /** Branch staff change only their own branch's rows; the shared defaults stay with Super Admin / Central. */
@@ -102,6 +105,41 @@ export function PartsCatalogPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           {picker}
+          <PdfExportButton
+            label="Download PDF"
+            size="md"
+            className="h-10 max-sm:flex-1"
+            load={async () => {
+              const all = await fetchAllPages((page) =>
+                api.get<PartCatalogueDto>(`/parts/catalogue?${toQueryString({ ...filters.query, page, pageSize: 200 })}`),
+              );
+              const place = branchName || user?.branch?.name || (isCentral ? 'Central Store' : 'All branches');
+              const headers = canEdit
+                ? ['#', 'Code', 'Part name', 'Colour', 'Compatible phones', 'Categories', 'Stock', 'Alert at', 'Purchase', 'Branch', 'Customer', 'Warranty', 'Status']
+                : ['#', 'Code', 'Part name', 'Colour', 'Compatible phones', 'Categories', 'Stock', 'Customer', 'Warranty'];
+              return {
+                title: 'Parts Catalogue',
+                subtitle: `${place} · ${VIEW_LABELS[view]} · ${all.length} part${all.length === 1 ? '' : 's'}`,
+                headers,
+                landscape: true,
+                rows: all.map((p, i) => {
+                  const cats = p.categories.map(linkLabel).join(', ');
+                  const phones = phonesOf(p);
+                  const stockVal = p.stock ?? '—';
+                  return canEdit
+                    ? [
+                        i + 1, p.code, p.name, p.color ?? '—', phones, cats || '—', stockVal, p.reorderLevel,
+                        p.costPrice === null ? '—' : formatCurrency(p.costPrice),
+                        p.branchSalePrice === null ? '—' : formatCurrency(p.branchSalePrice),
+                        formatCurrency(p.sellingPrice),
+                        p.warranty ?? '—',
+                        p.isActive ? 'Active' : 'Inactive',
+                      ]
+                    : [i + 1, p.code, p.name, p.color ?? '—', phones, cats || '—', stockVal, formatCurrency(p.sellingPrice), p.warranty ?? '—'];
+                }),
+              };
+            }}
+          />
           <Button variant="secondary" onClick={() => setBrandsOpen(true)} aria-haspopup="dialog" className="h-10 px-3! whitespace-nowrap max-sm:flex-1"><Tags className="size-4" aria-hidden /> Brands &amp; models</Button>
           {canEdit && <Button onClick={() => setDialog({ kind: 'part' })} className="h-10 whitespace-nowrap max-sm:flex-1"><Plus className="size-4" aria-hidden /> Add part</Button>}
         </div>

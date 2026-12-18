@@ -3,13 +3,15 @@ import { Link } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownToLine, ArrowUpFromLine, Boxes, PackagePlus, SlidersHorizontal, Undo2, Wrench, type LucideIcon } from 'lucide-react';
 import { ROLES, STOCK_MOVEMENT_LABELS, STOCK_MOVEMENT_TYPES, type StockLedgerDto, type StockMovementDto, type StockMovementType } from '@msm/shared';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { useAuth } from '@/features/auth/auth-context';
 import { PageNumbers } from '@/features/catalog/parts/filters';
 import { ListBar, ListBarRow } from '@/features/catalog/parts/PartsBulkBar';
 import { ListMessage, num, PAGE_SIZE, plural, StatusTabs, usePartFilters } from '@/features/catalog/parts/usePartFilters';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDateTime } from '@/lib/format';
+import { fetchAllPages } from '@/lib/print-table';
 import { dayLabel, dayOf, LogPart, timeOf } from './StockLog';
 import { useStoreBranch } from './useStoreBranch';
 
@@ -27,7 +29,7 @@ const ICONS: Record<StockMovementType, [LucideIcon, string]> = {
 
 /** Every stock change of a branch, newest first and grouped by day: what moved, why, and what was left after it. */
 export function StockLedgerPage() {
-  const { branchId, picker, needsBranch } = useStoreBranch();
+  const { branchId, picker, needsBranch, branchName } = useStoreBranch();
   const canOpenJobs = useAuth().user?.role !== ROLES.STOREKEEPER;
   const filters = usePartFilters({ branchId, views: VIEWS, dated: true, noun: 'entry' });
   const { view, update } = filters;
@@ -68,6 +70,39 @@ export function StockLedgerPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           {picker}
+          {!needsBranch && (
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10 max-sm:flex-1"
+              load={async () => {
+                const all = await fetchAllPages((page) =>
+                  api.get<StockLedgerDto>(`/inventory/movements?${toQueryString({ ...filters.query, type: view === 'all' ? '' : view, page, pageSize: 200 })}`),
+                );
+                return {
+                  title: 'Stock Ledger',
+                  subtitle: `${branchName || 'Branch'} · ${LABELS[view]} · ${all.length} entr${all.length === 1 ? 'y' : 'ies'}`,
+                  headers: ['#', 'Date & time', 'Code', 'Part', 'Colour', 'Phone', 'Type', 'Qty', 'Balance', 'Unit cost', 'Reference / Note', 'Job', 'By'],
+                  landscape: true,
+                  rows: all.map((m, i) => [
+                    i + 1,
+                    formatDateTime(m.createdAt),
+                    m.part.code,
+                    m.part.name,
+                    m.part.color ?? '—',
+                    [m.part.brand, m.part.model].filter(Boolean).join(' ') || '—',
+                    STOCK_MOVEMENT_LABELS[m.type],
+                    m.quantity > 0 ? `+${m.quantity}` : m.quantity,
+                    m.balanceAfter,
+                    m.unitCost === null ? '—' : formatCurrency(m.unitCost),
+                    [m.reference, m.note].filter(Boolean).join(' · ') || '—',
+                    m.job?.jobNumber ?? '—',
+                    m.createdBy.name,
+                  ]),
+                };
+              }}
+            />
+          )}
           <Link to={`/store/stock?${toQueryString({ branchId })}`} className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium whitespace-nowrap text-slate-700 transition-all duration-150 hover:bg-slate-50 active:scale-[0.97] max-sm:flex-1">
             <Boxes className="size-4" aria-hidden /> Stock
           </Link>

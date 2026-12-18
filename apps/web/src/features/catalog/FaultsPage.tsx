@@ -17,8 +17,11 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { useListState } from '@/hooks/use-list-state';
-import { useList, useOptions, useSave } from '@/lib/crud';
+import { api } from '@/lib/api-client';
+import { toQueryString, useList, useOptions, useSave } from '@/lib/crud';
+import { fetchAllPages } from '@/lib/print-table';
 import { handleFormError } from '@/lib/form-errors';
 import { useAuth } from '@/features/auth/auth-context';
 import { CatalogScopePicker, scopeParams } from './CatalogScopePicker';
@@ -73,7 +76,36 @@ export function FaultsPage() {
       <PageHeader
         title="Faults / Problems"
         description="Problems customers report, grouped by category"
-        actions={<Button onClick={() => setEditing('new')}>Add fault</Button>}
+        actions={
+          <>
+            <PdfExportButton
+              label="Download PDF"
+              size="md"
+              className="h-10"
+              load={async () => {
+                const rows = await fetchAllPages((page) =>
+                  api.get(`/faults?${toQueryString({ ...list.params, ...scope, page, pageSize: 200 })}`),
+                ) as FaultDto[];
+                return {
+                  title: 'Faults / Problems List',
+                  subtitle: `${rows.length} fault${rows.length === 1 ? '' : 's'}`,
+                  headers: ['#', 'Category', 'Fault / problem', 'Description', 'Aadhaar required', 'Status', 'Scope'],
+                  landscape: true,
+                  rows: rows.map((f, i) => [
+                    i + 1,
+                    f.category?.name ?? 'Uncategorised',
+                    f.name,
+                    f.description ?? '—',
+                    f.requiresIdProof ? 'Yes' : 'No',
+                    f.isActive ? 'Active' : 'Inactive',
+                    f.isGlobal ? 'All branches' : 'Branch only',
+                  ]),
+                };
+              }}
+            />
+            <Button onClick={() => setEditing('new')}>Add fault</Button>
+          </>
+        }
       />
       <FilterBar>
         <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { CategoryUsageDto, PartCategoryDto } from '@msm/shared';
 import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
+import { PdfExportButton } from '@/components/ui/ExportButtons';
 import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { inputClass } from '@/components/ui/Field';
@@ -71,7 +72,24 @@ export function PartCategoriesPage() {
   const box = 'size-4 cursor-pointer accent-brand-600';
   return (
     <div className="space-y-4">
-      <PageHeader title="Part Categories" description="Main categories and subcategories used to group spare parts, purchase orders and profit reports" />
+      <PageHeader
+        title="Part Categories"
+        description="Main categories and subcategories used to group spare parts, purchase orders and profit reports"
+        actions={
+          <PdfExportButton
+            label="Download PDF"
+            size="md"
+            className="h-10"
+            disabled={!items.length}
+            load={async () => ({
+              title: 'Part Categories List',
+              subtitle: `${items.length} categor${items.length === 1 ? 'y' : 'ies'}`,
+              headers: ['#', 'Category', 'Subcategories'],
+              rows: items.map((c, i) => [i + 1, c.name, c.subcategories.map((s) => s.name).join(', ') || '—']),
+            })}
+          />
+        }
+      />
       <CatalogScopePicker value={scopeBranch} onChange={setScopeBranch} />
       {/* One row of same-height controls per box; the subcategory box has more to fill, so it is wider. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
