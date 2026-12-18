@@ -43,6 +43,7 @@ export function SalesBillingPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [payments, setPayments] = useState<ReceiptRow[]>([receiptRow()]);
   const [paymentTouched, setPaymentTouched] = useState(false);
+  const [boxContents, setBoxContents] = useState('');
   const [clearing, setClearing] = useState(false);
   // Stock belongs to one branch: changing it starts the list again.
   useEffect(() => setItems([]), [branchId]);
@@ -106,7 +107,7 @@ export function SalesBillingPage() {
         items: items.map((i) => ({
           productId: i.product.id, unitId: i.phone?.id ?? null, serialNumber: i.serial || null, quantity: num(i.quantity), rate: num(i.rate), discount: num(i.discount), warranty: i.warranty || null,
         })),
-        payments: receiptsToBody(payments),
+        boxContents, payments: receiptsToBody(payments),
       }),
     { success: (r) => `Invoice ${r.invoiceNumber} saved`, onDone: (r) => void navigate(`/sales/invoices/${r.id}`) },
   );
@@ -123,6 +124,7 @@ export function SalesBillingPage() {
   const clear = () => {
     setCustomer(blankCustomer);
     setItems([]);
+    setBoxContents('');
     setPayments([receiptRow()]);
     setPaymentTouched(false);
     setClearing(false);
@@ -212,6 +214,11 @@ export function SalesBillingPage() {
                     );
                   })}
                 </ul>
+              )}
+              {items.length > 0 && (
+                <Field label="Box contents handed over" hint="Printed on the invoice" className="mt-4">
+                  <input value={boxContents} onChange={(e) => setBoxContents(e.target.value)} maxLength={150} placeholder="e.g. Phone, cable, SIM pin, manual" className={inputClass} />
+                </Field>
               )}
               <FieldError>{errors.items}</FieldError>
             </Card>

@@ -407,6 +407,8 @@ export const salesInvoiceSchema = z.object({
     )
     .min(1, 'Add at least one product')
     .max(100),
+  /** What was handed over with the phone, printed on the invoice. */
+  boxContents: optionalText(150),
   payments: salesReceiptSchema.default([]),
 });
 export type SalesInvoiceInput = z.input<typeof salesInvoiceSchema>;
@@ -434,7 +436,7 @@ export type SalesPaymentDto = {
 export type SalesInvoiceDto = {
   id: string; invoiceNumber: string; createdAt: string; createdBy: string; branch: BranchRef; shop: SalesShop; isGst: boolean;
   customer: { name: string; phone: string; address: string | null; gstin: string | null };
-  placeOfSupply: string | null; isInterState: boolean;
+  placeOfSupply: string | null; isInterState: boolean; boxContents: string | null;
   grossAmount: number; discount: number; taxable: number; gstAmount: number; total: number; paid: number; returnAdjusted: number; due: number;
   status: 'ACTIVE' | 'CANCELLED'; cancelled: { at: string; by: string; reason: string | null } | null;
   lines: {

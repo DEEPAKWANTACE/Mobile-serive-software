@@ -2,21 +2,19 @@ import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Ban, Download, IndianRupee, Printer, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { GST_STATES, roundMoney, SALES_CATEGORY_LABELS, SALES_PAY_MODE_LABELS, salesReturnShare, type SalesInvoiceDto, type SalesRefundSplit } from '@msm/shared';
+import { roundMoney, SALES_PAY_MODE_LABELS, salesReturnShare, type SalesInvoiceDto, type SalesRefundSplit } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { singleMode, splitIsComplete, SplitPayment, splitToPayments } from '@/components/ui/SplitPayment';
-import { AuthImage } from '@/features/jobs/AuthImage';
-import { useShopSettings } from '@/features/settings/useShopSettings';
 import { api } from '@/lib/api-client';
-import { amountInWords, formatCurrency, formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDateTime } from '@/lib/format';
 import { Badge, FieldError, ReasonForm, refundModes, Switch, useSales, useSalesSave } from './common';
+import { InvoiceSheet, SHEET_WIDTH } from './InvoiceSheet';
 import { ReceiptEditor, receiptProblem, receiptRow, receiptsToBody } from './ReceiptEditor';
 
-const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 type Dialog = 'collect' | 'return' | 'cancel' | null;
 
 export function SalesInvoicePage() {
@@ -36,9 +34,9 @@ export function SalesInvoicePage() {
     await document.fonts.ready;
     const canvas = await html2canvas(sheet.current!, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
     const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-    const margin = 8;
-    const ratio = Math.min((pdf.internal.pageSize.getWidth() - margin * 2) / canvas.width, (pdf.internal.pageSize.getHeight() - margin * 2) / canvas.height);
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pdf.internal.pageSize.getWidth() - canvas.width * ratio) / 2, margin, canvas.width * ratio, canvas.height * ratio);
+    // The sheet has its own margins.
+    const ratio = Math.min(pdf.internal.pageSize.getWidth() / canvas.width, pdf.internal.pageSize.getHeight() / canvas.height);
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pdf.internal.pageSize.getWidth() - canvas.width * ratio) / 2, 0, canvas.width * ratio, canvas.height * ratio);
     return pdf;
   };
   const output = async (kind: 'print' | 'pdf') => {
@@ -90,7 +88,7 @@ export function SalesInvoicePage() {
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="overflow-x-auto rounded-lg ring-1 ring-slate-200">
-          <div ref={sheet} style={{ width: 760, backgroundColor: '#fff', color: '#000' }}><InvoiceSheet inv={inv} /></div>
+          <div ref={sheet} style={{ width: SHEET_WIDTH }}><InvoiceSheet inv={inv} /></div>
         </div>
         <div className="space-y-4">
           <Card title="Payments">
@@ -133,117 +131,6 @@ export function SalesInvoicePage() {
       <Modal open={dialog === 'collect'} onClose={close} title="Receive balance">{dialog === 'collect' && <CollectForm inv={inv} onClose={close} />}</Modal>
       <Modal open={dialog === 'return'} onClose={close} title={`Return / exchange: ${inv.invoiceNumber}`} size="lg">{dialog === 'return' && <ReturnForm inv={inv} onClose={close} />}</Modal>
       <Modal open={dialog === 'cancel'} onClose={close} title={`Cancel invoice ${inv.invoiceNumber}?`}>{dialog === 'cancel' && <CancelForm inv={inv} onClose={close} />}</Modal>
-    </div>
-  );
-}
-
-// ─── Printed sheet ──────────────────────────────────────────────────────────
-
-const B = '1px solid #000';
-const cell = { borderRight: B, padding: '4px 6px', verticalAlign: 'top' } as const;
-
-function InvoiceSheet({ inv }: { inv: SalesInvoiceDto }) {
-  const { data: logo } = useShopSettings();
-  const { shop } = inv;
-  const half = roundMoney(inv.gstAmount / 2);
-  const rates = [...new Set(inv.lines.map((l) => l.gstRate))].sort((a, b) => a - b);
-  const row = (label: string, value: string, bold = false) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontWeight: bold ? 700 : 400 }}><span>{label}</span><span>{value}</span></div>
-  );
-  const heads = ['#', 'Product', ...(inv.isGst ? ['HSN'] : []), 'Qty', 'Rate', 'Disc.', ...(inv.isGst ? ['Taxable', 'GST'] : []), 'Amount'];
-  return (
-    <div style={{ padding: 20, fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 12, lineHeight: 1.4, position: 'relative' }}>
-      {inv.status === 'CANCELLED' && (
-        <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 80, fontWeight: 700, color: 'rgba(200,0,0,0.18)', transform: 'rotate(-25deg)' }}>CANCELLED</div>
-      )}
-      <div style={{ border: B }}>
-        <div style={{ borderBottom: B, textAlign: 'center', fontWeight: 700, fontSize: 15, padding: 4 }}>{inv.isGst ? 'TAX INVOICE' : 'INVOICE'}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderBottom: B }}>
-          <div style={{ padding: 8, borderRight: B, display: 'flex', gap: 8 }}>
-            {logo?.hasLogo && <AuthImage src={`/settings/shop/logo?v=${logo.logoVersion}`} alt="" className="h-14 w-auto max-w-20 object-contain" />}
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 700 }}>{shop.name}</div>
-              {shop.address && <div>{shop.address}</div>}
-              {shop.phone && <div>Phone: {shop.phone}</div>}
-              {shop.email && <div>Email: {shop.email}</div>}
-              {inv.isGst && shop.gstin && <div style={{ fontWeight: 700 }}>GSTIN: {shop.gstin}</div>}
-              {inv.isGst && shop.stateCode && <div>State: {GST_STATES[shop.stateCode]} ({shop.stateCode})</div>}
-            </div>
-          </div>
-          <div style={{ padding: 8 }}>
-            {row('Invoice no.', inv.invoiceNumber, true)}
-            {row('Date', formatDateTime(inv.createdAt))}
-            <div style={{ marginTop: 6, fontWeight: 700 }}>Bill to</div>
-            <div style={{ fontSize: 14, fontWeight: 700 }}>{inv.customer.name}</div>
-            <div>Mobile: {inv.customer.phone}</div>
-            {inv.customer.address && <div>{inv.customer.address}</div>}
-            {inv.customer.gstin && <div style={{ fontWeight: 700 }}>GSTIN: {inv.customer.gstin}</div>}
-            {inv.isGst && inv.placeOfSupply && <div>Place of supply: {GST_STATES[inv.placeOfSupply]} ({inv.placeOfSupply})</div>}
-          </div>
-        </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ borderBottom: B, backgroundColor: '#eee' }}>
-              {heads.map((h, i) => <th key={h} style={{ ...cell, textAlign: i < 2 ? 'left' : 'right', ...(i === heads.length - 1 && { borderRight: 0 }) }}>{h}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {inv.lines.map((l, i) => (
-              <tr key={l.id} style={{ borderBottom: '1px solid #bbb' }}>
-                <td style={cell}>{i + 1}</td>
-                <td style={cell}>
-                  <div style={{ fontWeight: 700 }}>{l.name}{l.condition === 'USED' && !/second-hand/i.test(l.name) && ' (second-hand)'}</div>
-                  <div style={{ fontSize: 11 }}>{[l.code, l.brand, l.model].filter(Boolean).join(' · ')}</div>
-                  {l.imei1 && <div style={{ fontSize: 11 }}>IMEI: {[l.imei1, l.imei2].filter(Boolean).join(' / ')}</div>}
-                  {l.serialNumber && <div style={{ fontSize: 11 }}>S/N: {l.serialNumber}</div>}
-                  {l.warranty && <div style={{ fontSize: 11 }}>Warranty: {l.warranty}</div>}
-                </td>
-                {inv.isGst && <td style={{ ...cell, textAlign: 'right' }}>{l.hsnCode ?? ''}</td>}
-                <td style={{ ...cell, textAlign: 'right' }}>{l.quantity}</td>
-                <td style={{ ...cell, textAlign: 'right' }}>{money(l.rate)}</td>
-                <td style={{ ...cell, textAlign: 'right' }}>{money(l.discount)}</td>
-                {inv.isGst && <td style={{ ...cell, textAlign: 'right' }}>{money(l.taxable)}</td>}
-                {inv.isGst && <td style={{ ...cell, textAlign: 'right' }}>{money(l.gstAmount)}<div style={{ fontSize: 10 }}>{l.gstRate}%</div></td>}
-                <td style={{ ...cell, textAlign: 'right', borderRight: 0, fontWeight: 700 }}>{money(l.amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 260px', borderTop: B }}>
-          <div style={{ padding: 8, borderRight: B }}>
-            <div><b>Amount in words:</b> {amountInWords(inv.total)}</div>
-            {inv.isGst && (
-              <table style={{ marginTop: 8, borderCollapse: 'collapse', fontSize: 11 }}>
-                <thead><tr>{['GST %', 'Taxable', ...(inv.isInterState ? ['IGST'] : ['CGST', 'SGST'])].map((h) => <th key={h} style={{ border: B, padding: '2px 8px', textAlign: 'right' }}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {rates.map((r) => {
-                    const of = inv.lines.filter((l) => l.gstRate === r);
-                    const gst = roundMoney(of.reduce((s, l) => s + l.gstAmount, 0));
-                    const values = [`${r}%`, money(of.reduce((s, l) => s + l.taxable, 0)), ...(inv.isInterState ? [money(gst)] : [money(gst / 2), money(gst / 2)])];
-                    return <tr key={r}>{values.map((v, i) => <td key={i} style={{ border: B, padding: '2px 8px', textAlign: 'right' }}>{v}</td>)}</tr>;
-                  })}
-                </tbody>
-              </table>
-            )}
-            {inv.warrantyTerms.map((w) => <div key={w.category} style={{ marginTop: 8, fontSize: 11, whiteSpace: 'pre-line' }}><b>{SALES_CATEGORY_LABELS[w.category]} warranty:</b> {w.terms}</div>)}
-            {shop.terms && <div style={{ marginTop: 8, fontSize: 11, whiteSpace: 'pre-line' }}><b>Terms &amp; conditions:</b>{'\n'}{shop.terms}</div>}
-          </div>
-          <div style={{ padding: 8 }}>
-            {row('Gross amount', money(inv.grossAmount))}
-            {inv.discount > 0 && row('Discount', `− ${money(inv.discount)}`)}
-            {inv.isGst && row('Taxable amount', money(inv.taxable))}
-            {inv.isGst && (inv.isInterState ? row('IGST', money(inv.gstAmount)) : <>{row('CGST', money(half))}{row('SGST', money(half))}</>)}
-            <div style={{ borderTop: B, borderBottom: B, margin: '6px 0', padding: '4px 0', fontSize: 15 }}>{row('Grand total', `₹ ${money(inv.total)}`, true)}</div>
-            {Object.entries(inv.payments.filter((p) => p.kind === 'RECEIPT').reduce<Record<string, number>>((t, p) => ({ ...t, [p.mode]: (t[p.mode] ?? 0) + p.amount }), {})).map(([mode, amount]) => (
-              <div key={mode}>{row(SALES_PAY_MODE_LABELS[mode as keyof typeof SALES_PAY_MODE_LABELS], money(amount))}</div>
-            ))}
-            {row('Amount received', money(inv.paid), true)}
-            {inv.returnAdjusted > 0 && row('Less goods returned', money(inv.returnAdjusted))}
-            {row('Balance due', money(inv.due), inv.due > 0)}
-          </div>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: B, padding: '44px 10px 8px', fontWeight: 700 }}><span>Customer signature</span><span>For {shop.name}</span></div>
-      </div>
     </div>
   );
 }

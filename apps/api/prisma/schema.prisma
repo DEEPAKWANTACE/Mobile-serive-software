@@ -2023,6 +2023,8 @@ model SalesInvoice {
   customerGstin   String?            @map("customer_gstin")
   /// GST state code of the place of supply (GST bills).
   placeOfSupply   String?            @map("place_of_supply")
+  /// Given with the phone: cable, SIM pin, manual…
+  boxContents     String?            @map("box_contents")
   /// Another state than the shop's: IGST instead of CGST + SGST.
   isInterState    Boolean            @default(false) @map("is_inter_state")
   grossAmount     Decimal            @map("gross_amount") @db.Decimal(12, 2)

@@ -167,7 +167,7 @@ export async function createInvoice(data: SalesInvoiceData, actor: Actor) {
     const invoice = await tx.salesInvoice.create({
       data: {
         invoiceNumber, branchId, isGst: data.isGst, customerName: data.customer.name, customerPhone: data.customer.phone, customerAddress: data.customer.address ?? null,
-        customerGstin: data.isGst ? data.customer.gstin : null, placeOfSupply, isInterState, grossAmount: sum(lines.map((l) => l.gross)), discount: sum(lines.map((l) => l.discount)),
+        customerGstin: data.isGst ? data.customer.gstin : null, boxContents: data.boxContents ?? null, placeOfSupply, isInterState, grossAmount: sum(lines.map((l) => l.gross)), discount: sum(lines.map((l) => l.discount)),
         taxable: sum(lines.map((l) => l.taxable)), gstAmount: sum(lines.map((l) => l.gstAmount)), total, due: total, shop, createdById: actor.sub,
         lines: { create: lines.map(({ gross: _, ...l }) => l) },
       },
@@ -273,7 +273,7 @@ export async function getInvoice(id: string, actor: Actor): Promise<SalesInvoice
   const withWarranty = new Set(inv.lines.filter((l) => l.warranty).map((l) => l.category));
   return {
     id: inv.id, invoiceNumber: inv.invoiceNumber, createdAt: inv.createdAt.toISOString(), createdBy: inv.createdBy.name, branch: inv.branch, shop: inv.shop as unknown as SalesShop, isGst: inv.isGst,
-    customer: { name: inv.customerName, phone: inv.customerPhone, address: inv.customerAddress, gstin: inv.customerGstin }, placeOfSupply: inv.placeOfSupply, isInterState: inv.isInterState,
+    customer: { name: inv.customerName, phone: inv.customerPhone, address: inv.customerAddress, gstin: inv.customerGstin }, placeOfSupply: inv.placeOfSupply, isInterState: inv.isInterState, boxContents: inv.boxContents,
     grossAmount: inv.grossAmount.toNumber(), discount: inv.discount.toNumber(), taxable: inv.taxable.toNumber(), gstAmount: inv.gstAmount.toNumber(), total: inv.total.toNumber(),
     paid: inv.paid.toNumber(), returnAdjusted: inv.returnAdjusted.toNumber(), due: inv.due.toNumber(), status: inv.status,
     cancelled: inv.cancelledAt ? { at: inv.cancelledAt.toISOString(), by: inv.cancelledBy?.name ?? '', reason: inv.cancelReason } : null,

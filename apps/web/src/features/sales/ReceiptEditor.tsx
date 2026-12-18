@@ -32,7 +32,7 @@ export function receiptProblem(rows: ReceiptRow[], due: number) {
   return undefined;
 }
 
-const REFERENCE: Partial<Record<SalesPayMode, string>> = { UPI: 'UPI ref. (optional)', CARD: 'Card ref. (optional)', EMI: 'Finance company *', CREDIT_NOTE: 'Credit note no. *' };
+const REFERENCE: Partial<Record<SalesPayMode, string>> = { UPI: 'UPI ref. (optional)', CARD: 'Card ref. (optional)', EMI: 'Finance company, loan no. *', CREDIT_NOTE: 'Credit note no. *' };
 
 /** Money received on a bill, split over any modes: cash, UPI, card, finance, an old phone, or credit from a return. */
 export function ReceiptEditor({ rows, onChange, due, credits = [] }: { rows: ReceiptRow[]; onChange: (rows: ReceiptRow[]) => void; due: number; credits?: Credit[] }) {
