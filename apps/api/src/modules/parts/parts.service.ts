@@ -208,6 +208,30 @@ async function addOpeningStock(tx: Prisma.TransactionClient, part: { id: string;
   );
 }
 
+/**
+ * Picks the code to save for a new part:
+ * - Blank: lowest free whole number via `nextCode()`.
+ * - Typed number that already exists: checks the next 10 numbers (`n+1 .. n+10`) and uses the first free one;
+ *   if all 10 are taken, throws a conflict error on the `code` field.
+ */
+async function resolveNewPartCode(tx: Prisma.TransactionClient, typed?: string): Promise<string> {
+  if (!typed) return nextCode();
+  if (!/^[0-9]{1,9}$/.test(typed)) {
+    const clash = await tx.part.findFirst({ where: { code: typed }, select: { id: true } });
+    if (clash) throw new HttpError(409, 'A part with this code already exists', 'CONFLICT', { code: ['A part with this code already exists'] });
+    return typed;
+  }
+  const start = Number(typed);
+  const candidates = [typed, ...Array.from({ length: 10 }, (_, i) => String(start + i + 1))];
+  const taken = new Set((await tx.part.findMany({ where: { code: { in: candidates } }, select: { code: true } })).map((p) => p.code));
+  const free = candidates.find((c) => !taken.has(c));
+  if (!free) {
+    const msg = `Part code ${typed} and the next 10 numbers (${start + 1}–${start + 10}) already exist`;
+    throw new HttpError(409, msg, 'CONFLICT', { code: [msg] });
+  }
+  return free;
+}
+
 export async function create(data: PartCreateData, actor: Actor) {
   await assertModelMatchesBrand(data);
   const branchId = writeCatalogBranch(actor, data.branchId, { store: true });
@@ -219,11 +243,11 @@ export async function create(data: PartCreateData, actor: Actor) {
   }
   const fit = fitFields(data);
   const fields = { ...rest, ...categoryFields(data), ...fit?.columns, ...(fit?.rows.length && { fits: { create: fit.rows } }) };
-  // A blank code gets the next free number; retry if someone else took it at the same moment.
+  // A blank code gets the next free number; a typed numeric code retries up to the next 10 numbers if taken.
   for (let attempt = 0; ; attempt++) {
-    const code = typed ?? (await nextCode());
     try {
       return await prisma.$transaction(async (tx) => {
+        const code = await resolveNewPartCode(tx, typed);
         const row = await tx.part.create({ data: { ...fields, code, branchId }, select: partSelect });
         // A branch part is added to every other branch too (same code, prices, categories and phones), each with
         // its own stock, which starts empty. Branches that already have this code keep their own part.
@@ -245,7 +269,7 @@ export async function create(data: PartCreateData, actor: Actor) {
         return toPartDto(row);
       });
     } catch (e) {
-      if (typed || attempt >= 4 || !isUniqueClash(e)) throw e;
+      if ((typed && !/^[0-9]{1,9}$/.test(typed)) || attempt >= 4 || !isUniqueClash(e)) throw e;
     }
   }
 }

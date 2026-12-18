@@ -28,7 +28,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
   stockBranchId?: string;
   onDone: () => void;
 }) {
-  const save = useSave<PartCreateData>('parts');
+  const save = useSave<PartCreateData, PartDto>('parts');
   const warranties = useServiceList('PART_WARRANTY', part?.warranty);
   const { items: brands } = useOptions<BrandDto>('brands', scope);
   const { register, handleSubmit, watch, setValue, getValues, setError, reset, setFocus, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
@@ -53,6 +53,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
       ? part.fits.map((f) => ({ brandId: f.brand.id, deviceModelId: f.model?.id ?? null, brandName: f.brand.name, modelName: f.model?.name }))
       : defaults?.brandId ? [{ brandId: defaults.brandId, deviceModelId: defaults.deviceModelId }] : [],
   );
+  const [focusModelIdx, setFocusModelIdx] = useState<number | null>(null);
   // With none yet, one blank row is shown so the first phone needs no "Add" click; it only counts once filled in.
   const blankFit: Fit = { brandId: '', deviceModelId: null };
   const shownFits = fits.length ? fits : [blankFit];
@@ -89,8 +90,10 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
         },
       },
       {
-        onSuccess: () => {
-          toast.success(part ? 'Part updated' : data.openingStock ? `Part added with ${data.openingStock} in stock` : 'Part added');
+        onSuccess: (saved) => {
+          const entered = (data.code ?? '').trim().toUpperCase();
+          const bumped = !part && entered && saved.code !== entered ? ` (code ${entered} existed, saved as ${saved.code})` : !part && !entered ? ` (code ${saved.code})` : '';
+          toast.success(part ? 'Part updated' : `${data.openingStock ? `Part added with ${data.openingStock} in stock` : 'Part added'}${bumped}`);
           if (!again) return onDone();
           reset({ code: '', name: '', color: '', branchId: scopeBranch, sellingPrice: '' as unknown as number, branchSalePrice: '' as unknown as number, costPrice: '' as unknown as number, reorderLevel: 1, warranty: '' as PartCreateInput['warranty'], openingStock: '' });
           void nextCode.refetch().then((r) => {
@@ -113,7 +116,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
 
   return (
     <form onSubmit={saveAs(!part)} className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-3">
-      <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number; change it if you like'}>
+      <Field label="Part code" error={errors.code?.message} hint={part ? 'Short code staff will type' : 'Next free number; if taken, tries the next 10'}>
         <input {...register('code')} className={`${inputClass} font-mono uppercase`} placeholder={nextCode.isLoading ? 'Loading…' : 'Auto'} />
       </Field>
       {shownLinks.map((l, i) => (
@@ -142,9 +145,28 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
         />
       </Field>
       {shownFits.slice(1).map((f, j) => (
-        <FitFields key={j + 1} extra names={fitNames(j + 1)} fit={f} brands={brands} onChange={(next) => setFit(j + 1, next)} onRemove={() => removeFit(j + 1)} />
+        <FitFields
+          key={j + 1}
+          extra
+          names={fitNames(j + 1)}
+          fit={f}
+          brands={brands}
+          autoFocusModel={focusModelIdx === j + 1}
+          onFocusedModel={() => setFocusModelIdx(null)}
+          onChange={(next) => setFit(j + 1, next)}
+          onRemove={() => removeFit(j + 1)}
+        />
       ))}
-      <AddRow label="Add another brand / model" hint="Keep “Any phone” if it fits every phone" onClick={() => setFits((cur) => [...(cur.length ? cur : [blankFit]), blankFit])} />
+      <AddRow
+        label="Add another brand / model"
+        hint="Keep “Any phone” if it fits every phone"
+        onClick={() => {
+          const base = fits.length ? fits : [blankFit];
+          const last = base[base.length - 1]!;
+          setFits([...base, { brandId: last.brandId, brandName: last.brandName, deviceModelId: null }]);
+          if (last.brandId) setFocusModelIdx(base.length);
+        }}
+      />
       {errors.deviceModelId?.message && <p className="text-xs text-red-600 sm:col-span-3">{errors.deviceModelId.message}</p>}
 
       <Field label="Part name" required error={errors.name?.message}>
@@ -275,16 +297,26 @@ function CategoryFields({ id, index, link, categories, subcategoriesOf, autoFocu
 }
 
 /** One phone the part fits, as two cells of the form grid: brand (type to search) and model (blank = any model). */
-function FitFields({ names, fit, brands, extra, onChange, onRemove }: {
+function FitFields({ names, fit, brands, extra, autoFocusModel, onFocusedModel, onChange, onRemove }: {
   names: { brand: string; model: string };
   fit: { brandId: string; deviceModelId: string | null; brandName?: string; modelName?: string };
   brands: BrandDto[];
   /** A second, third … phone: starts on its own line. */
   extra?: boolean;
+  autoFocusModel?: boolean;
+  onFocusedModel?: () => void;
   onChange: (f: { brandId: string; deviceModelId: string | null }) => void;
   onRemove?: () => void;
 }) {
   const modelRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!autoFocusModel || !fit.brandId) return;
+    const id = setTimeout(() => {
+      modelRef.current?.focus();
+      onFocusedModel?.();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [autoFocusModel, fit.brandId, onFocusedModel]);
   const { items: models } = useOptions<ModelDto>('models', { brandId: fit.brandId }, { enabled: !!fit.brandId });
   const brandOptions = [{ value: '', label: 'Any phone' }, ...brands.map((b) => ({ value: b.id, label: b.name }))];
   if (fit.brandId && !brands.some((b) => b.id === fit.brandId)) brandOptions.push({ value: fit.brandId, label: fit.brandName ?? 'Selected brand' });
