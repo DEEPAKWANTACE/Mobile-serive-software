@@ -1,8 +1,8 @@
-import { ROLES, type Role } from '@msm/shared';
+import { ROLES, SALES_BILLING_ROLES, SALES_MONEY_ROLES, SALES_ROLES, SALES_SETTINGS_ROLES, SALES_STOCK_ROLES, type Role } from '@msm/shared';
 import {
-  ArrowLeftRight, BarChart3, BellRing, BookOpen, Boxes, Building, Building2, Circle, ClipboardList, Columns3, FilePlus2,
+  ArrowLeftRight, BadgeIndianRupee, BarChart3, BellRing, BookOpen, Boxes, Building, Building2, Circle, ClipboardList, Columns3, FilePlus2,
   FolderTree, Inbox, Lightbulb, Map as MapIcon, MapPin, MapPinned, NotebookPen, PhoneCall, PieChart, ReceiptText, ScrollText, Shapes,
-  ShieldCheck, ShoppingCart, SlidersHorizontal, Smartphone, Stethoscope, Store, Tag, TriangleAlert, Truck, Undo2, Users,
+  Handshake, History, PackagePlus, ReceiptIndianRupee, RotateCcw, Settings, ShieldCheck, ShoppingCart, SlidersHorizontal, Smartphone, Stethoscope, Store, Tag, TriangleAlert, Truck, Undo2, Users,
   Wallet, LayoutDashboard, ChartNoAxesColumn, type LucideIcon,
 } from 'lucide-react';
 
@@ -44,6 +44,19 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/masters/branches': Building,
   '/masters/cities': MapPinned,
   '/masters/states': MapIcon,
+  '/sales': LayoutDashboard,
+  '/sales/billing': BadgeIndianRupee,
+  '/sales/invoices': ReceiptIndianRupee,
+  '/sales/returns': RotateCcw,
+  '/sales/cash': Wallet,
+  '/sales/stock': Boxes,
+  '/sales/purchases': PackagePlus,
+  '/sales/suppliers': Handshake,
+  '/sales/transfers': Truck,
+  '/sales/ledger': ScrollText,
+  '/sales/reports': PieChart,
+  '/sales/settings': Settings,
+  '/sales/history': History,
 };
 export const navIcon = (to: string): LucideIcon => NAV_ICONS[to] ?? Circle;
 
@@ -132,7 +145,45 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-export const navForRole = (role: Role) =>
-  NAV_SECTIONS.map((s) => ({ ...s, items: s.items.filter((i) => !i.roles || i.roles.includes(role)) })).filter(
-    (s) => s.items.length > 0,
-  );
+const visibleTo = (sections: NavSection[], role: Role) =>
+  sections.map((s) => ({ ...s, items: s.items.filter((i) => !i.roles || i.roles.includes(role)) })).filter((s) => s.items.length > 0);
+
+/** Service department menu. A Sales Operator has none. */
+export const navForRole = (role: Role) => (role === ROLES.SALES_OPERATOR ? [] : visibleTo(NAV_SECTIONS, role));
+
+// ─── Sales & Trading department: its own menu, in its own sidebar panel ──────
+
+export type Department = 'service' | 'sales';
+export const departmentOf = (pathname: string): Department => (pathname === '/sales' || pathname.startsWith('/sales/') ? 'sales' : 'service');
+
+const SALES_NAV_SECTIONS: NavSection[] = [
+  { items: [{ label: 'Sales Dashboard', to: '/sales' }] },
+  {
+    title: 'Counter',
+    items: [
+      { label: 'Sales Billing', to: '/sales/billing', roles: [...SALES_BILLING_ROLES] },
+      { label: 'Sales Invoices', to: '/sales/invoices', roles: [...SALES_MONEY_ROLES] },
+      { label: 'Returns & Credit', to: '/sales/returns', roles: [...SALES_MONEY_ROLES] },
+      { label: 'Sales Cash Book', to: '/sales/cash', roles: [...SALES_MONEY_ROLES] },
+    ],
+  },
+  {
+    title: 'Sales Stock',
+    items: [
+      { label: 'Products & Stock', to: '/sales/stock' },
+      { label: 'Sales Purchase Entry', to: '/sales/purchases', roles: [...SALES_STOCK_ROLES] },
+      { label: 'Suppliers', to: '/sales/suppliers', roles: [...SALES_STOCK_ROLES] },
+      { label: 'Send / Receive Stock', to: '/sales/transfers' },
+      { label: 'Sales Stock Ledger', to: '/sales/ledger' },
+    ],
+  },
+  {
+    title: 'Reports & Settings',
+    items: [
+      { label: 'Sales Reports', to: '/sales/reports' },
+      { label: 'Sales Settings', to: '/sales/settings', roles: [...SALES_SETTINGS_ROLES] },
+      { label: 'Change History', to: '/sales/history', roles: [...SALES_SETTINGS_ROLES] },
+    ],
+  },
+];
+export const salesNavForRole = (role: Role) => (SALES_ROLES.includes(role) ? visibleTo(SALES_NAV_SECTIONS, role) : []);

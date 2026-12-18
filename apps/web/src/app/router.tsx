@@ -1,8 +1,9 @@
 import { lazy, type ComponentType } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
-import { ROLES } from '@msm/shared';
+import { ROLE_VALUES, ROLES, SALES_BILLING_ROLES, SALES_MONEY_ROLES, SALES_ROLES, SALES_SETTINGS_ROLES, SALES_STOCK_ROLES } from '@msm/shared';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { useAuth } from '@/features/auth/auth-context';
 import { RequireAuth } from '@/features/auth/RequireAuth';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
@@ -76,8 +77,31 @@ const PurchaseBillsPage = page(() => import('@/features/purchase/PurchaseBillsPa
 const SupplyReportPage = page(() => import('@/features/purchase/SupplyReportPage'), 'SupplyReportPage');
 const AreaStatsPage = page(() => import('@/features/reports/AreaStatsPage'), 'AreaStatsPage');
 const InventoryReportsPage = page(() => import('@/features/reports/InventoryReportsPage'), 'InventoryReportsPage');
+const SalesDashboardPage = page(() => import('@/features/sales/SalesDashboardPage'), 'SalesDashboardPage');
+const SalesGstinGate = page(() => import('@/features/sales/SalesGstinGate'), 'SalesGstinGate');
+const SalesBillingPage = page(() => import('@/features/sales/SalesBillingPage'), 'SalesBillingPage');
+const SalesInvoicesPage = page(() => import('@/features/sales/SalesInvoicesPage'), 'SalesInvoicesPage');
+const SalesInvoicePage = page(() => import('@/features/sales/SalesInvoicePage'), 'SalesInvoicePage');
+const SalesReturnsPage = page(() => import('@/features/sales/SalesReturnsPage'), 'SalesReturnsPage');
+const SalesCashPage = page(() => import('@/features/sales/SalesCashPage'), 'SalesCashPage');
+const SalesStockPage = page(() => import('@/features/sales/SalesStockPage'), 'SalesStockPage');
+const SalesPurchasesPage = page(() => import('@/features/sales/SalesPurchasesPage'), 'SalesPurchasesPage');
+const SalesSuppliersPage = page(() => import('@/features/sales/SalesSuppliersPage'), 'SalesSuppliersPage');
+const SalesTransfersPage = page(() => import('@/features/sales/SalesTransfersPage'), 'SalesTransfersPage');
+const SalesLedgerPage = page(() => import('@/features/sales/SalesLedgerPage'), 'SalesLedgerPage');
+const SalesReportsPage = page(() => import('@/features/sales/SalesReportsPage'), 'SalesReportsPage');
+const SalesSettingsPage = page(() => import('@/features/sales/SalesSettingsPage'), 'SalesSettingsPage');
+const SalesHistoryPage = page(() => import('@/features/sales/SalesHistoryPage'), 'SalesHistoryPage');
 const PartsCatalogPage = page(() => import('@/features/catalog/PartsCatalogPage'), 'PartsCatalogPage');
 
+
+const SERVICE_ROLES = ROLE_VALUES.filter((r) => r !== ROLES.SALES_OPERATOR);
+
+/** A Sales Operator starts in the Sales department; everyone else on the Service dashboard. */
+function HomePage() {
+  const { user } = useAuth();
+  return user?.role === ROLES.SALES_OPERATOR ? <Navigate to="/sales" replace /> : <DashboardPage />;
+}
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -87,8 +111,38 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: 'reminders', element: <MyRemindersPage /> },
+          { index: true, element: <HomePage /> },
+          // Sales & Trading department
+          {
+            path: 'sales',
+            element: <RequireAuth roles={[...SALES_ROLES]} />,
+            children: [{ element: <SalesGstinGate />, children: [
+              { index: true, element: <SalesDashboardPage /> },
+              { path: 'stock', element: <SalesStockPage /> },
+              { path: 'transfers', element: <SalesTransfersPage /> },
+              { path: 'ledger', element: <SalesLedgerPage /> },
+              { path: 'reports', element: <SalesReportsPage /> },
+              { element: <RequireAuth roles={[...SALES_BILLING_ROLES]} />, children: [{ path: 'billing', element: <SalesBillingPage /> }] },
+              {
+                element: <RequireAuth roles={[...SALES_MONEY_ROLES]} />,
+                children: [
+                  { path: 'invoices', element: <SalesInvoicesPage /> },
+                  { path: 'invoices/:id', element: <SalesInvoicePage /> },
+                  { path: 'returns', element: <SalesReturnsPage /> },
+                  { path: 'cash', element: <SalesCashPage /> },
+                ],
+              },
+              {
+                element: <RequireAuth roles={[...SALES_STOCK_ROLES]} />,
+                children: [{ path: 'purchases', element: <SalesPurchasesPage /> }, { path: 'suppliers', element: <SalesSuppliersPage /> }],
+              },
+              {
+                element: <RequireAuth roles={[...SALES_SETTINGS_ROLES]} />,
+                children: [{ path: 'settings', element: <SalesSettingsPage /> }, { path: 'history', element: <SalesHistoryPage /> }],
+              },
+            ] }],
+          },
+          { element: <RequireAuth roles={SERVICE_ROLES} />, children: [{ path: 'reminders', element: <MyRemindersPage /> }] },
           {
             path: 'jobs',
             element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ENGINEER, ROLES.STOREKEEPER, ROLES.ACCOUNTS]} />,
@@ -133,7 +187,7 @@ export const router = createBrowserRouter([
           // Spare Parts was merged into the Parts Catalogue.
           { path: 'catalog/parts', element: <Navigate to="/parts-catalogue" replace /> },
           // Brand → Model → Parts (name, code, stock, price): every role looks up; store staff keep it.
-          { path: 'parts-catalogue', element: <PartsCatalogPage /> },
+          { element: <RequireAuth roles={SERVICE_ROLES} />, children: [{ path: 'parts-catalogue', element: <PartsCatalogPage /> }] },
           { path: 'inventory/lookup', element: <Navigate to="/parts-catalogue" replace /> },
           {
             element: <RequireAuth roles={[ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO, ROLES.ACCOUNTS]} />,

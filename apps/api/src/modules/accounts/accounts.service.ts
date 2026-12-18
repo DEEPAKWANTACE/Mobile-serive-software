@@ -17,6 +17,7 @@ import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { assertCan } from '../../lib/permissions.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { splitRows } from '../billing/split.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { summary as callingSummary } from '../calling/calling.service.ts';
 
@@ -66,24 +67,21 @@ export async function createExpense(data: ExpenseCreateData, actor: Actor) {
   const expenseDate = data.expenseDate ?? today;
   if (expenseDate > today) throw HttpError.badRequest('Invalid request', { expenseDate: ['Date cannot be in the future'] });
 
+  // Paid in several modes: one entry per mode, so the day book totals stay right.
   return prisma.$transaction(async (tx) => {
-    const row = await tx.expense.create({
-      data: { branchId, category: data.category, description: data.description, amount: data.amount, mode: data.mode, expenseDate, createdById: actor.sub },
-      select: expenseSelect,
-    });
-    await recordAudit(
-      {
-        actorId: actor.sub,
-        action: 'expense.created',
-        entityType: 'expense',
-        entityId: row.id,
-        branchId,
-        metadata: { category: data.category, amount: data.amount, mode: data.mode, expenseDate },
-        ip: actor.ip,
-      },
-      tx,
-    );
-    return toExpenseDto(row);
+    const saved: ExpenseDto[] = [];
+    for (const { mode, amount } of splitRows(data, data.amount, 'amount')) {
+      const row = await tx.expense.create({
+        data: { branchId, category: data.category, description: data.description, amount, mode, expenseDate, createdById: actor.sub },
+        select: expenseSelect,
+      });
+      await recordAudit(
+        { actorId: actor.sub, action: 'expense.created', entityType: 'expense', entityId: row.id, branchId, metadata: { category: data.category, amount, mode, expenseDate }, ip: actor.ip },
+        tx,
+      );
+      saved.push(toExpenseDto(row));
+    }
+    return saved[0]!;
   });
 }
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { isValidImei, PAYMENT_MODE_LABELS, PAYMENT_MODES, roundMoney, type BillPreviewDto, type JobDto, type PaymentMode } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
+import { SplitPayment, singleMode, splitIsComplete, splitToBody } from '@/components/ui/SplitPayment';
 import { Field, inputClass } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api-client';
@@ -75,7 +76,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
   const due = roundMoney(total - bill.paid);
 
   const [payments, setPayments] = useState<PayRow[]>(() => [{ mode: '', amount: due > 0 ? String(due) : '', reference: '' }]);
-  const [refundMode, setRefundMode] = useState<PaymentMode | ''>('');
+  const [refundPay, setRefundPay] = useState(() => singleMode<PaymentMode>('CASH'));
   // Nothing to collect or refund (e.g. fully paid in advance): the mode is still selected.
   const [settleMode, setSettleMode] = useState<PaymentMode | ''>('');
   const [touched, setTouched] = useState(false);
@@ -89,8 +90,8 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
   const missingSerialNumber = bill.serialNumberRequired && !job.serialNumber;
   const missingIdentification = missingImei || missingSerialNumber;
   const collecting = due > 0 && !isRwr;
-  const paymentMode: PaymentMode | '' = collecting ? (payments.find((p) => Number(p.amount) > 0)?.mode ?? '') : due < 0 ? refundMode : settleMode;
-  const missingPaymentMode = !paymentMode || (collecting && payments.some((p) => Number(p.amount) > 0 && !p.mode));
+  const paymentMode: PaymentMode | '' = collecting ? (payments.find((p) => Number(p.amount) > 0)?.mode ?? '') : due < 0 ? refundPay[0]!.mode : settleMode;
+  const missingPaymentMode = !paymentMode || (due < 0 && !splitIsComplete(refundPay, -due)) || (collecting && payments.some((p) => Number(p.amount) > 0 && !p.mode));
 
   const deliver = useMutation({
     mutationFn: () =>
@@ -98,7 +99,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
         discount: isRwr ? 0 : Number(discount) || 0,
         discountReason: isRwr ? null : discountReason || null,
         payments: due > 0 ? payments.filter((p) => Number(p.amount) > 0).map((p) => ({ ...p, reference: p.reference || null })) : [],
-        refund: due < 0 ? { mode: refundMode, amount: -due } : null,
+        refund: due < 0 ? { amount: -due, ...splitToBody(refundPay, -due) } : null,
         paymentMode,
         deliveredTo,
         accessoriesReturned,
@@ -265,16 +266,7 @@ function DeliveryFormInner({ job, bill, onDone }: { job: JobDto; bill: BillPrevi
         </div>
       )}
       {due < 0 && (
-        <Field label={`Refund ${formatCurrency(-due)} by`} error={errors.refund}>
-          <select value={refundMode} onChange={(e) => setRefundMode(e.target.value as PaymentMode)} className={`${inputClass} w-40!`}>
-            <option value="" disabled>Select mode</option>
-            {PAYMENT_MODES.map((m) => (
-              <option key={m} value={m}>
-                {PAYMENT_MODE_LABELS[m]}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <SplitPayment rows={refundPay} onChange={setRefundPay} total={-due} label={`Refund ${formatCurrency(-due)} by`} error={errors.refund} />
       )}
 
       {!collecting && due >= 0 && (

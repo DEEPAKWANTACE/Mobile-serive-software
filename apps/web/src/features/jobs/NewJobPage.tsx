@@ -6,8 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   jobCreateSchema,
-  PAYMENT_MODE_LABELS,
-  PAYMENT_MODES,
+  type PaymentMode,
   PHOTO_KIND_LABELS,
   ROLES,
   type BranchDto,
@@ -27,6 +26,7 @@ import {
 } from '@msm/shared';
 import { StickyActions } from '@/components/ui/StickyActions';
 import { Button } from '@/components/ui/Button';
+import { SplitPayment, singleMode, splitToBody } from '@/components/ui/SplitPayment';
 import { Card } from '@/components/ui/Card';
 import { Combobox } from '@/components/ui/Combobox';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -92,7 +92,8 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [photos, setPhotos] = useState(emptyPhotos);
   const [idProofError, setIdProofError] = useState<string>();
   const [returning, setReturning] = useState<CustomerDto | null>(null);
-  const [advance, setAdvance] = useState({ amount: '', mode: 'CASH' as (typeof PAYMENT_MODES)[number], reference: '' });
+  const [advance, setAdvance] = useState({ amount: '' });
+  const [advancePay, setAdvancePay] = useState(() => singleMode<PaymentMode>('CASH'));
   const [advanceError, setAdvanceError] = useState<string>();
   const [manualDevice, setManualDevice] = useState(false);
   const [manualProblem, setManualProblem] = useState(false);
@@ -340,7 +341,7 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
       ...data,
       quotedParts: quotedParts.map((p) => ({ partId: p.partId, quantity: p.quantity })),
       devices: parsedExtras.length ? [primaryDevice, ...parsedExtras] : undefined,
-      advance: advanceAmount > 0 ? { amount: advanceAmount, mode: advance.mode, reference: advance.reference.trim() || null } : null,
+      advance: advanceAmount > 0 ? { amount: advanceAmount, ...splitToBody(advancePay, advanceAmount) } : null,
     });
   }, () => {
     checkAdvance();
@@ -663,18 +664,9 @@ export function NewJobPage({ embedded = false }: { embedded?: boolean } = {}) {
             </div>
           </Field>
           {advanceAmount > 0 && (
-            <>
-              <Field label="Advance paid by">
-                <select value={advance.mode} onChange={(e) => setAdvance((a) => ({ ...a, mode: e.target.value as typeof a.mode }))} className={inputClass}>
-                  {PAYMENT_MODES.map((m) => <option key={m} value={m}>{PAYMENT_MODE_LABELS[m]}</option>)}
-                </select>
-              </Field>
-              {advance.mode !== 'CASH' && (
-                <Field label="UPI / card ref." {...err(errors.advance?.reference?.message)}>
-                  <input value={advance.reference} onChange={(e) => setAdvance((a) => ({ ...a, reference: e.target.value }))} maxLength={60} className={inputClass} />
-                </Field>
-              )}
-            </>
+            <div className="sm:col-span-2">
+              <SplitPayment rows={advancePay} onChange={setAdvancePay} total={advanceAmount} label="Advance paid by" />
+            </div>
           )}
         </div>
         <Field label="Assign engineer" required className="mt-4 max-w-sm" {...err(errors.engineerId?.message)} hint="The job goes to this engineer for diagnosis or repair">

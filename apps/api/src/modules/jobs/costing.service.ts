@@ -14,6 +14,7 @@ import { contains } from '../../lib/pagination.ts';
 import { prisma } from '../../lib/prisma.ts';
 import type { Actor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { splitRows } from '../billing/split.ts';
 import { applyMovement } from '../inventory/stock.ts';
 import { recordStatus, startAssignment } from './history.ts';
 import { nextJobNumber, publicJobNumber } from './job-number.ts';
@@ -214,16 +215,14 @@ export async function setAmounts(id: string, data: JobAmountsData, actor: Actor)
       const paid = roundMoney(payments.reduce((s, p) => s + (p.kind === 'REFUND' ? -1 : 1) * p.amount.toNumber(), 0));
       const delta = roundMoney(data.advance - paid);
       if (delta !== 0) {
-        await tx.payment.create({
-          data: {
+        await tx.payment.createMany({
+          data: splitRows(data, Math.abs(delta), 'advance').map((p) => ({
             jobId: id,
             branchId: job.branchId,
-            kind: delta > 0 ? 'ADVANCE' : 'REFUND',
-            mode: data.mode,
-            amount: Math.abs(delta),
-            reference: data.reference ?? null,
+            kind: delta > 0 ? ('ADVANCE' as const) : ('REFUND' as const),
+            ...p,
             receivedById: actor.sub,
-          },
+          })),
         });
       }
       metadata.advance = { from: paid, to: data.advance };

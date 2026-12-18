@@ -8,8 +8,6 @@ import {
   JOB_LIST_COLUMN_LABELS,
   JOB_STATUS_FILTER_OPTIONS,
   JOB_STATUS_LABELS,
-  PAYMENT_MODE_LABELS,
-  PAYMENT_MODES,
   ROLES,
   type BranchDto,
   type JobListColumn,
@@ -19,6 +17,7 @@ import {
 } from '@msm/shared';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { Button } from '@/components/ui/Button';
+import { SplitPayment, singleMode, splitToBody } from '@/components/ui/SplitPayment';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable } from '@/components/ui/DataTable';
@@ -570,7 +569,7 @@ function DeleteTab({ canDelete }: { canDelete: boolean }) {
   const [loanerReturned, setLoanerReturned] = useState(false);
   const detail = useJob(found?.id ?? '', !!found);
   const loanerOut = detail.data?.loaner && !detail.data.loaner.returnedAt ? detail.data.loaner : null;
-  const [refundMode, setRefundMode] = useState<PaymentMode>('CASH');
+  const [refundPay, setRefundPay] = useState(() => singleMode<PaymentMode>('CASH'));
   const [error, setError] = useState<string>();
 
   const done = (msg: string) => {
@@ -589,7 +588,7 @@ function DeleteTab({ canDelete }: { canDelete: boolean }) {
     },
   });
   const cancel = useMutation({
-    mutationFn: () => api.post(`/jobs/${found!.id}/cancel`, { reason, refundMode: found!.paid > 0 ? refundMode : null, loanerReturned }),
+    mutationFn: () => api.post(`/jobs/${found!.id}/cancel`, { reason, ...(found!.paid > 0 && { refundMode: refundPay[0]!.mode, refundSplit: splitToBody(refundPay, found!.paid).split }), loanerReturned }),
     onSuccess: () => done(needsApproval ? `Cancellation of ${found!.jobNumber} sent to the Branch Manager for approval` : `Job ${found!.jobNumber} cancelled`),
     onError: (e) => setError(e instanceof ApiError ? Object.values((e.details as Record<string, string[]>) ?? {})[0]?.[0] ?? e.message : e.message),
   });
@@ -625,11 +624,7 @@ function DeleteTab({ canDelete }: { canDelete: boolean }) {
                     <input value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass} placeholder="e.g. Customer took the phone back" />
                   </Field>
                   {found.paid > 0 && (
-                    <Field label={`Refund advance ${formatCurrency(found.paid)} by`}>
-                      <select value={refundMode} onChange={(e) => setRefundMode(e.target.value as PaymentMode)} className={inputClass}>
-                        {PAYMENT_MODES.map((m) => <option key={m} value={m}>{PAYMENT_MODE_LABELS[m]}</option>)}
-                      </select>
-                    </Field>
+                    <SplitPayment rows={refundPay} onChange={setRefundPay} total={found.paid} label={`Refund advance ${formatCurrency(found.paid)} by`} />
                   )}
                   {loanerOut && (
                     <label className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">

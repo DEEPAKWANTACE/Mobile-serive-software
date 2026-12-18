@@ -183,6 +183,7 @@ export const DEFAULT_JOB_LIST_COLUMNS: Record<Role, JobListColumn[]> = {
   ACCOUNTS: ['status', 'date', 'customerName', 'customerMobile', 'device', 'problem', 'payment'],
   // No job access; listed so every role has an entry.
   CENTRAL_STOREKEEPER: ['status', 'date', 'device'],
+  SALES_OPERATOR: ['status', 'date', 'device'],
 };
 /** Default left-to-right order of the columns (after Job Sheet ID). */
 export const DEFAULT_JOB_LIST_ORDER: JobListColumn[] = [

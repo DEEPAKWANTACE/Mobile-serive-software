@@ -4,6 +4,7 @@ import { toast, Toaster } from 'sonner';
 import { AuthProvider, useAuth } from '@/features/auth/auth-context';
 import { ThemeProvider, useTheme } from '@/features/theme/theme-context';
 import { ApiError } from '@/lib/api-client';
+import { ROLES } from '@msm/shared';
 import { useLiveJobUpdates } from '@/lib/live-updates';
 
 const queryClient: QueryClient = new QueryClient({
@@ -16,6 +17,7 @@ const queryClient: QueryClient = new QueryClient({
     onError: (error) => {
       if (!(error instanceof ApiError) || error.status !== 409) return;
       void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['sales'] });
       toast.info('The screen has been updated with the latest status. Check it and try again if needed.', { id: 'stale-refresh' });
     },
   }),
@@ -36,7 +38,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
 }
 
 function LiveJobUpdates() {
-  useLiveJobUpdates(!!useAuth().user);
+  const { user } = useAuth();
+  // Job updates belong to the Service department.
+  useLiveJobUpdates(!!user && user.role !== ROLES.SALES_OPERATOR);
   return null;
 }
 

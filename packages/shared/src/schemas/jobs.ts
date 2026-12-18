@@ -182,6 +182,19 @@ export const PAYMENT_MODES = ['CASH', 'UPI', 'CARD'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 
+/** One amount paid in several modes, e.g. ₹700 cash + ₹300 UPI. Left out = all of it by the single `mode`. */
+export const paymentSplitSchema = z
+  .array(
+    z.object({
+      mode: z.enum(PAYMENT_MODES),
+      amount: z.coerce.number('Enter amount').min(0.01, 'Enter amount').max(10_000_000).multipleOf(0.01, 'Max 2 decimal places'),
+      reference: optionalText(60),
+    }),
+  )
+  .max(5)
+  .nullish();
+export type PaymentSplit = z.output<typeof paymentSplitSchema>;
+
 export const JOB_CUSTOMER_TYPES = ['CUSTOMER', 'RETAILER'] as const;
 export type JobCustomerType = (typeof JOB_CUSTOMER_TYPES)[number];
 export const JOB_CUSTOMER_TYPE_LABELS: Record<JobCustomerType, string> = { CUSTOMER: 'Customer', RETAILER: 'Retailer' };
@@ -359,6 +372,7 @@ export const jobCreateSchema = z
         amount: z.coerce.number('Enter a valid amount').min(0).max(10_000_000).multipleOf(0.01, 'Max 2 decimal places'),
         mode: z.enum(PAYMENT_MODES),
         reference: optionalText(60),
+        split: paymentSplitSchema,
       })
       .nullish(),
   })
@@ -740,6 +754,7 @@ export const jobCancelSchema = z.object({
   reason: z.string().trim().min(3, 'Why is the job cancelled?').max(300),
   /** Required when the customer has paid an advance: how it is returned. */
   refundMode: z.enum(PAYMENT_MODES).nullish(),
+  refundSplit: paymentSplitSchema,
   /** Required when a loaner phone is still with the customer: confirms it is back. */
   loanerReturned: z.boolean().optional(),
 });
@@ -753,6 +768,7 @@ export const jobPaymentSchema = z.object({
   amount: z.coerce.number('Enter amount').min(1, 'Enter amount').max(10_000_000).multipleOf(0.01, 'Max 2 decimal places'),
   mode: z.enum(PAYMENT_MODES),
   reference: optionalText(60),
+  split: paymentSplitSchema,
 });
 export type JobPaymentData = z.output<typeof jobPaymentSchema>;
 
@@ -767,6 +783,7 @@ export const jobAmountsSchema = z
     advance: z.coerce.number('Enter a valid amount').min(0).max(10_000_000).multipleOf(0.01, 'Max 2 decimal places').optional(),
     mode: z.enum(PAYMENT_MODES).default('CASH'),
     reference: optionalText(60),
+    split: paymentSplitSchema,
   })
   .refine((v) => v.totalAmount !== undefined || v.advance !== undefined, 'Nothing to update');
 export type JobAmountsInput = z.input<typeof jobAmountsSchema>;
@@ -901,7 +918,7 @@ export type LoanerPhoneDto = { brand: string; model: string; returnedAt: string 
 
 export type JobDto = {
   /** Set while a cancellation waits for the Branch Manager (reason is in cancelReason). */
-  cancelRequest: { at: string; by: string | null; refundMode: PaymentMode | null } | null;
+  cancelRequest: { at: string; by: string | null; refundMode: PaymentMode | null; refundSplit: { mode: PaymentMode; amount: number }[] | null } | null;
   loaner: LoanerPhoneDto | null;
   id: string;
   jobNumber: string;

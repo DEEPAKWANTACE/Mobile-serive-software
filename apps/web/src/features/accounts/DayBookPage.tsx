@@ -14,6 +14,7 @@ import {
 } from '@msm/shared';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { Button } from '@/components/ui/Button';
+import { SplitPayment, singleMode, splitToBody } from '@/components/ui/SplitPayment';
 import { IconAction } from '@/components/ui/IconAction';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -358,12 +359,13 @@ const CUSTOM = '__custom__';
 function ExpenseForm({ branchId, onDone }: { branchId: string; onDone: () => void }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ category: '', description: '', amount: '', mode: 'CASH' as PaymentMode, expenseDate: todayIso() });
+  const [form, setForm] = useState({ category: '', description: '', amount: '', expenseDate: todayIso() });
+  const [pay, setPay] = useState(() => singleMode<PaymentMode>('CASH'));
   const [custom, setCustom] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const save = useMutation({
-    mutationFn: () => api.post('/accounts/expenses', { ...form, branchId: user?.branch ? undefined : branchId || null }),
+    mutationFn: () => api.post('/accounts/expenses', { ...form, ...splitToBody(pay, Number(form.amount) || 0), branchId: user?.branch ? undefined : branchId || null }),
     onSuccess: () => {
       toast.success('Expense added');
       void queryClient.invalidateQueries({ queryKey: ['accounts'] });
@@ -394,18 +396,10 @@ function ExpenseForm({ branchId, onDone }: { branchId: string; onDone: () => voi
       <Field label="Description" required error={errors.description}>
         <input value={form.description} onChange={set('description')} className={inputClass} placeholder="e.g. Tea for staff" />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Amount (₹)" required error={errors.amount}>
-          <input value={form.amount} onChange={set('amount')} inputMode="decimal" className={inputClass} />
-        </Field>
-        <Field label="Paid by">
-          <select value={form.mode} onChange={set('mode')} className={inputClass}>
-            {PAYMENT_MODES.map((m) => (
-              <option key={m} value={m}>{PAYMENT_MODE_LABELS[m]}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
+      <Field label="Amount (₹)" required error={errors.amount}>
+        <input value={form.amount} onChange={set('amount')} inputMode="decimal" className={inputClass} />
+      </Field>
+      <SplitPayment rows={pay} onChange={setPay} total={Number(form.amount) || 0} label="Paid by" />
       <Field label="Date" error={errors.expenseDate}>
         <input type="date" value={form.expenseDate} max={todayIso()} onChange={set('expenseDate')} className={inputClass} />
       </Field>

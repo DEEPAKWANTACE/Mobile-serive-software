@@ -9,7 +9,8 @@ import {
   ASSIGNABLE_STATUSES,
   CLOSED_STATUSES,
   jobPaymentSchema,
-  PAYMENT_MODES,
+  roundMoney,
+  type PaymentMode,
   WARRANTY_LABELS,
   type JobPaymentData,
   CALL_OUTCOME_LABELS,
@@ -33,6 +34,7 @@ import {
 } from '@msm/shared';
 import { z } from 'zod';
 import { Button } from '@/components/ui/Button';
+import { SplitPayment, singleMode, splitToBody } from '@/components/ui/SplitPayment';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Card } from '@/components/ui/Card';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -399,7 +401,7 @@ function CancelApproval({ job }: { job: JobDto }) {
       <p className="mt-1 text-sm text-rose-900">“{job.cancelReason}”</p>
       <p className="mt-1 text-xs text-rose-800">
         Requested{request.by ? ` by ${request.by}` : ''} on {formatDateTime(request.at)}
-        {job.paidAmount > 0 && ` · ${formatCurrency(job.paidAmount)} advance will be refunded${request.refundMode ? ` by ${PAYMENT_MODE_LABELS[request.refundMode]}` : ''} on approval`}
+        {job.paidAmount > 0 && ` · ${formatCurrency(job.paidAmount)} advance will be refunded${request.refundSplit ? ` (${request.refundSplit.map((r) => `${formatCurrency(r.amount)} ${PAYMENT_MODE_LABELS[r.mode]}`).join(' + ')})` : request.refundMode ? ` by ${PAYMENT_MODE_LABELS[request.refundMode]}` : ''} on approval`}
       </p>
       {canDecide && (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -655,16 +657,14 @@ function AmountsForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
   const hasTotal = job.totalAmount > 0 || job.estimatedAmount !== null || job.quotedAmount !== null;
   const [total, setTotal] = useState(hasTotal ? String(job.totalAmount) : '');
   const [advance, setAdvance] = useState(String(job.paidAmount));
-  const [mode, setMode] = useState<(typeof PAYMENT_MODES)[number]>('CASH');
-  const [reference, setReference] = useState('');
+  const [pay, setPay] = useState(() => singleMode<PaymentMode>('CASH'));
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const advanceDelta = (Number(advance) || 0) - job.paidAmount;
   const save = useMutation({
     mutationFn: () => api.put(`/jobs/${job.id}/amounts`, {
       totalAmount: total.trim() === '' ? null : Number(total),
       advance: Number(advance) || 0,
-      mode,
-      reference: reference.trim() || null,
+      ...splitToBody(pay, Math.abs(roundMoney(advanceDelta))),
     }),
     onSuccess: () => {
       toast.success('Amounts updated');
@@ -698,18 +698,7 @@ function AmountsForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
           <p className={advanceDelta > 0 ? 'text-emerald-800' : 'text-orange-800'}>
             {advanceDelta > 0 ? `${formatCurrency(advanceDelta)} more advance will be recorded as received.` : `${formatCurrency(-advanceDelta)} will be recorded as refunded to the customer.`}
           </p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={advanceDelta > 0 ? 'Received by' : 'Refunded by'}>
-              <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className={inputClass}>
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{PAYMENT_MODE_LABELS[m]}</option>)}
-              </select>
-            </Field>
-            {mode !== 'CASH' && (
-              <Field label="Reference">
-                <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} className={inputClass} />
-              </Field>
-            )}
-          </div>
+          <SplitPayment rows={pay} onChange={setPay} total={Math.abs(roundMoney(advanceDelta))} label={advanceDelta > 0 ? 'Received by' : 'Refunded by'} />
         </div>
       )}
       <FormActions onCancel={onDone} loading={save.isPending} submitLabel="Save amounts" />
@@ -719,12 +708,14 @@ function AmountsForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
 
 function PaymentForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
   const queryClient = useQueryClient();
-  const { register, handleSubmit, setError, formState: { errors } } = useForm<z.input<typeof jobPaymentSchema>, unknown, JobPaymentData>({
+  const { register, handleSubmit, setError, watch, formState: { errors } } = useForm<z.input<typeof jobPaymentSchema>, unknown, JobPaymentData>({
     resolver: zodResolver(jobPaymentSchema),
     defaultValues: { amount: job.balance, mode: 'CASH', reference: '' },
   });
+  const [pay, setPay] = useState(() => singleMode<PaymentMode>('CASH'));
+  const amount = Number(watch('amount')) || 0;
   const save = useMutation({
-    mutationFn: (data: JobPaymentData) => api.post(`/jobs/${job.id}/payments`, data),
+    mutationFn: (data: JobPaymentData) => api.post(`/jobs/${job.id}/payments`, { amount: data.amount, ...splitToBody(pay, data.amount) }),
     onSuccess: () => {
       toast.success('Payment received');
       void queryClient.invalidateQueries({ queryKey: ['jobs', job.id] });
@@ -738,14 +729,7 @@ function PaymentForm({ job, onDone }: { job: JobDto; onDone: () => void }) {
       <Field label="Amount (₹)" required error={errors.amount?.message}>
         <input {...register('amount')} inputMode="decimal" autoFocus className={inputClass} />
       </Field>
-      <Field label="Mode" required error={errors.mode?.message}>
-        <select {...register('mode')} className={inputClass}>
-          {PAYMENT_MODES.map((m) => <option key={m} value={m}>{PAYMENT_MODE_LABELS[m]}</option>)}
-        </select>
-      </Field>
-      <Field label="Reference" error={errors.reference?.message} hint="UPI / card reference, optional">
-        <input {...register('reference')} className={inputClass} />
-      </Field>
+      <SplitPayment rows={pay} onChange={setPay} total={amount} label="Mode" />
       <FormActions onCancel={onDone} loading={save.isPending} submitLabel="Receive" />
     </form>
   );

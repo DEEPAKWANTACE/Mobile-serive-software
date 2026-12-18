@@ -67,7 +67,7 @@ export type UserDto = {
 };
 
 /** Roles a Branch Manager may create/manage inside their own branch. */
-export const BRANCH_STAFF_ROLES: readonly Role[] = [ROLES.CCO, ROLES.ENGINEER, ROLES.STOREKEEPER, ROLES.ACCOUNTS];
+export const BRANCH_STAFF_ROLES: readonly Role[] = [ROLES.CCO, ROLES.ENGINEER, ROLES.STOREKEEPER, ROLES.ACCOUNTS, ROLES.SALES_OPERATOR];
 
 // Parsed (post-validation) shapes, used by the API services.
 export type UserCreateData = z.output<typeof userCreateSchema>;

@@ -3,7 +3,6 @@ import {
   ADMIN_REASSIGNABLE_STATUSES,
   ASSIGNABLE_STATUSES,
   CANCELLABLE_STATUSES,
-  type PaymentMode,
   CLOSED_STATUSES,
   ENGINEER_OPEN_STATUSES,
   ENGINEER_VISIBLE_PHOTO_KINDS,
@@ -41,6 +40,7 @@ import type { Actor } from '../../lib/request-context.ts';
 import { storage } from '../../lib/storage.ts';
 import { businessRange, businessToday, startOfBusinessDay } from '../../lib/business-date.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { splitRows, type PaymentRow } from '../billing/split.ts';
 import { jobPartSelect, toJobPartDto } from '../inventory/job-part.ts';
 import { nextJobNumber, publicJobNumber } from './job-number.ts';
 import { encryptSecret, decryptSecret } from '../../lib/secret-box.ts';
@@ -369,18 +369,10 @@ export async function create(data: JobCreateData, photos: IncomingPhotos, actor:
       });
       if (engineer) await audit('job.assigned', { engineer });
       if (advance) {
-        await tx.payment.create({
-          data: {
-            jobId: job.id,
-            branchId: branch.id,
-            kind: 'ADVANCE',
-            mode: advance.mode,
-            amount: advance.amount,
-            reference: advance.reference,
-            receivedById: actor.sub,
-          },
-        });
-        await audit('payment.received', { kind: 'ADVANCE', mode: advance.mode, amount: advance.amount });
+        for (const p of splitRows(advance, advance.amount, 'advance')) {
+          await tx.payment.create({ data: { jobId: job.id, branchId: branch.id, kind: 'ADVANCE', ...p, receivedById: actor.sub } });
+          await audit('payment.received', { kind: 'ADVANCE', mode: p.mode, amount: p.amount });
+        }
       }
       return job;
     }),
@@ -712,6 +704,7 @@ const detailSelect = {
   cancelRequestedAt: true,
   cancelRequestedBy: { select: { name: true } },
   cancelRefundMode: true,
+  cancelRefundSplit: true,
   inwardBy: { select: { id: true, name: true } },
   statusHistory: {
     select: {
@@ -909,6 +902,7 @@ export async function get(id: string, actor: Actor): Promise<JobDto> {
     cancelRequestedAt,
     cancelRequestedBy,
     cancelRefundMode,
+    cancelRefundSplit,
     quotedParts,
     ...rest
   } = j;
@@ -997,7 +991,7 @@ export async function get(id: string, actor: Actor): Promise<JobDto> {
     })),
     invoice: invoice && { ...invoice, total: invoice.total.toNumber() },
     cancelRequest: j.status === 'CANCEL_PENDING' && cancelRequestedAt
-      ? { at: cancelRequestedAt.toISOString(), by: cancelRequestedBy?.name ?? null, refundMode: cancelRefundMode }
+      ? { at: cancelRequestedAt.toISOString(), by: cancelRequestedBy?.name ?? null, refundMode: cancelRefundMode, refundSplit: cancelRefundSplit as PaymentRow[] | null }
       : null,
     loaner: loanerModel && { brand: loanerModel.brand.name, model: loanerModel.name, returnedAt: iso(loanerReturnedAt) },
     repeatOf: repeatOf && { id: repeatOf.id, jobNumber: publicJobNumber(repeatOf.jobNumber) },
@@ -1192,6 +1186,7 @@ export async function cancel(jobId: string, data: JobCancelData, actor: Actor) {
   if (job.location !== 'AT_BRANCH' || job.currentBranchId !== job.branchId) throw HttpError.conflict('The phone is not at the branch');
   const paid = await netPaidFor(jobId);
   if (paid > 0 && !data.refundMode) throw HttpError.badRequest('Invalid request', { refundMode: [`Refund ₹${paid.toFixed(2)} advance — choose how`] });
+  const refunds = paid > 0 ? splitRows({ mode: data.refundMode!, split: data.refundSplit }, paid, 'refundMode') : [];
   // Cancelling closes the job, so a loaner phone must be back first.
   const loanerOut = await loanerOutstanding(jobId);
   if (loanerOut && !data.loanerReturned) {
@@ -1208,6 +1203,7 @@ export async function cancel(jobId: string, data: JobCancelData, actor: Actor) {
         data: {
           status: 'CANCEL_PENDING', statusBeforeCancel: job.status, cancelReason: data.reason,
           cancelRequestedAt: new Date(), cancelRequestedById: actor.sub, cancelRefundMode: data.refundMode ?? null,
+          ...(refunds.length > 1 && { cancelRefundSplit: refunds }),
           ...loanerData,
         },
       });
@@ -1223,7 +1219,7 @@ export async function cancel(jobId: string, data: JobCancelData, actor: Actor) {
   }
 
   await prisma.$transaction((tx) =>
-    closeAsCancelled(tx, { job, actor, paid, reason: data.reason, refundMode: data.refundMode, extra: loanerData, meta: loanerMeta }),
+    closeAsCancelled(tx, { job, actor, paid, reason: data.reason, refunds, extra: loanerData, meta: loanerMeta }),
   );
 }
 
@@ -1235,12 +1231,13 @@ async function netPaidFor(jobId: string) {
 /** Close the job as cancelled: refund the advance and withdraw anything still open on it. */
 async function closeAsCancelled(
   tx: Prisma.TransactionClient,
-  { job, actor, paid, reason, refundMode, extra = {}, meta = {} }: {
+  { job, actor, paid, reason, refunds, extra = {}, meta = {} }: {
     job: { id: string; branchId: string; status: JobStatus };
     actor: Actor;
     paid: number;
     reason: string;
-    refundMode: PaymentMode | null | undefined;
+    /** Adds up to `paid`. */
+    refunds: PaymentRow[];
     extra?: Prisma.JobUncheckedUpdateManyInput;
     meta?: Record<string, string>;
   },
@@ -1252,7 +1249,7 @@ async function closeAsCancelled(
   });
   if (!count) throw HttpError.conflict('This job was just updated by someone else. Refresh and try again.');
   if (paid > 0) {
-    await tx.payment.create({ data: { jobId, branchId: job.branchId, kind: 'REFUND', mode: refundMode!, amount: paid, reference: 'Job cancelled', receivedById: actor.sub } });
+    await tx.payment.createMany({ data: refunds.map((r) => ({ jobId, branchId: job.branchId, kind: 'REFUND' as const, mode: r.mode, amount: r.amount, reference: r.reference ?? 'Job cancelled', receivedById: actor.sub })) });
   }
   await tx.jobTransfer.updateMany({ where: { jobId, status: 'PENDING' }, data: { status: 'CANCELLED', respondedAt: new Date() } });
   await tx.jobPart.updateMany({
@@ -1273,7 +1270,7 @@ async function loadCancelRequest(jobId: string, actor: Actor) {
   const isManager = actor.role === ROLES.SUPER_ADMIN || (actor.role === ROLES.BRANCH_MANAGER && actor.branchId === access.branchId);
   if (!isManager) throw HttpError.forbidden('Only this job\'s Branch Manager can decide the cancellation');
   if (access.status !== 'CANCEL_PENDING') throw HttpError.conflict('No cancellation is waiting for approval on this job');
-  const request = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, select: { cancelReason: true, cancelRefundMode: true, statusBeforeCancel: true } });
+  const request = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, select: { cancelReason: true, cancelRefundMode: true, cancelRefundSplit: true, statusBeforeCancel: true } });
   return { access, request };
 }
 
@@ -1281,8 +1278,11 @@ export async function approveCancel(jobId: string, actor: Actor) {
   const { access, request } = await loadCancelRequest(jobId, actor);
   const paid = await netPaidFor(jobId);
   if (paid > 0 && !request.cancelRefundMode) throw HttpError.conflict('An advance was added after this request — reject it and cancel again');
+  const split = request.cancelRefundSplit as PaymentRow[] | null;
+  if (split && roundMoney(split.reduce((s, r) => s + r.amount, 0)) !== paid) throw HttpError.conflict('The advance changed after this request — reject it and cancel again');
+  const refunds = paid > 0 ? splitRows({ mode: request.cancelRefundMode!, split }, paid, 'refundMode') : [];
   await prisma.$transaction((tx) =>
-    closeAsCancelled(tx, { job: access, actor, paid, reason: request.cancelReason ?? 'Cancelled', refundMode: request.cancelRefundMode }),
+    closeAsCancelled(tx, { job: access, actor, paid, reason: request.cancelReason ?? 'Cancelled', refunds }),
   );
 }
 
@@ -1292,7 +1292,7 @@ export async function rejectCancel(jobId: string, remark: string | null | undefi
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.job.updateMany({
       where: { id: jobId, status: 'CANCEL_PENDING' },
-      data: { status: resume, statusBeforeCancel: null, cancelReason: null, cancelRequestedAt: null, cancelRequestedById: null, cancelRefundMode: null },
+      data: { status: resume, statusBeforeCancel: null, cancelReason: null, cancelRequestedAt: null, cancelRequestedById: null, cancelRefundMode: null, cancelRefundSplit: Prisma.DbNull },
     });
     if (!count) throw HttpError.conflict('This job was just updated by someone else. Refresh and try again.');
     await recordStatus(tx, { jobId, from: 'CANCEL_PENDING', to: resume, actorId: actor.sub, remark: `Cancellation rejected${remark ? `: ${remark}` : ''}` });
@@ -1352,13 +1352,13 @@ export async function addPayment(jobId: string, data: JobPaymentData, actor: Act
     throw HttpError.badRequest('Invalid request', { amount: [balance > 0 ? `Balance is only ₹${balance.toFixed(2)}` : 'Nothing is due on this job'] });
   }
   await prisma.$transaction(async (tx) => {
-    await tx.payment.create({
-      data: { jobId, branchId: access.branchId, kind: 'ADVANCE', mode: data.mode, amount: data.amount, reference: data.reference ?? null, receivedById: actor.sub },
-    });
-    await recordAudit(
-      { actorId: actor.sub, action: 'payment.received', entityType: 'job', entityId: jobId, branchId: access.branchId, metadata: { kind: 'ADVANCE', mode: data.mode, amount: data.amount }, ip: actor.ip },
-      tx,
-    );
+    for (const p of splitRows(data, data.amount, 'amount')) {
+      await tx.payment.create({ data: { jobId, branchId: access.branchId, kind: 'ADVANCE', ...p, receivedById: actor.sub } });
+      await recordAudit(
+        { actorId: actor.sub, action: 'payment.received', entityType: 'job', entityId: jobId, branchId: access.branchId, metadata: { kind: 'ADVANCE', mode: p.mode, amount: p.amount }, ip: actor.ip },
+        tx,
+      );
+    }
   });
   return jobMoney({ ...j, payments: [...j.payments, { kind: 'ADVANCE', amount: new Prisma.Decimal(data.amount) }] });
 }

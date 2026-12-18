@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { optionalText } from './common.js';
-import { isValidImei, PAYMENT_MODES, type JobStatus, type PaymentMode } from './jobs.js';
+import { isValidImei, PAYMENT_MODES, paymentSplitSchema, type JobStatus, type PaymentMode } from './jobs.js';
 
 /** Jobs the counter can hand back: repaired, or returned without repair. */
 export const DELIVERABLE_STATUSES: readonly JobStatus[] = ['READY_FOR_DELIVERY', 'RWR'];
@@ -17,7 +17,7 @@ export const deliverySchema = z
       .array(z.object({ mode: z.enum(PAYMENT_MODES), amount: money.refine((v) => v > 0, 'Enter amount'), reference: optionalText(60) }))
       .max(5)
       .default([]),
-    refund: z.object({ mode: z.enum(PAYMENT_MODES), amount: money.refine((v) => v > 0, 'Enter amount'), reference: optionalText(60) }).nullish(),
+    refund: z.object({ mode: z.enum(PAYMENT_MODES), amount: money.refine((v) => v > 0, 'Enter amount'), reference: optionalText(60), split: paymentSplitSchema }).nullish(),
     /** Mandatory on every delivery: no job is delivered without Cash, UPI or Card being selected. */
     paymentMode: z.enum(PAYMENT_MODES, 'Select the payment mode — Cash, UPI or Card'),
     deliveredTo: z.string().trim().min(2, 'Who collected the phone?').max(100),

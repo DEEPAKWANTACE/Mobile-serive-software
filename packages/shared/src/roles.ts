@@ -6,6 +6,8 @@ export const ROLES = {
   STOREKEEPER: 'STOREKEEPER',
   ACCOUNTS: 'ACCOUNTS',
   CENTRAL_STOREKEEPER: 'CENTRAL_STOREKEEPER',
+  /** Sales & Trading counter only: no access to the Service department. */
+  SALES_OPERATOR: 'SALES_OPERATOR',
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -20,6 +22,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   STOREKEEPER: 'Storekeeper',
   ACCOUNTS: 'Accounts',
   CENTRAL_STOREKEEPER: 'Central Storekeeper',
+  SALES_OPERATOR: 'Sales Operator',
 };
 
 /** Roles that operate across all branches. Every other role is bound to a single branch. */

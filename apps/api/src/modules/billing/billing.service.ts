@@ -18,6 +18,7 @@ import { recordAudit } from '../audit/audit.service.ts';
 import { publicJobNumber } from '../jobs/job-number.ts';
 import { loadForAccess } from '../jobs/jobs.service.ts';
 import { endAssignment, recordStatus } from '../jobs/history.ts';
+import { splitRows } from './split.ts';
 
 /**
  * Delivery & billing. The bill comes from the customer-approved estimate (repair) or an optional inspection charge
@@ -162,7 +163,8 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
     if (!data.refund || roundMoney(data.refund.amount) !== -due) throw invalid('refund', `Refund exactly ₹${(-due).toFixed(2)} to the customer`);
   }
   // The selected payment mode must match the money actually moving (if any).
-  const movedModes = [...data.payments.map((p) => p.mode), ...(data.refund ? [data.refund.mode] : [])];
+  const refunds = data.refund ? splitRows(data.refund, data.refund.amount, 'refund') : [];
+  const movedModes = [...data.payments, ...refunds].map((p) => p.mode);
   if (movedModes.length && !movedModes.includes(data.paymentMode)) {
     throw invalid('paymentMode', 'The payment mode does not match the payments entered');
   }
@@ -214,7 +216,7 @@ export async function deliver(jobId: string, data: DeliveryData, actor: Actor) {
     if (invoice) await tx.payment.updateMany({ where: { jobId, invoiceId: null }, data: { invoiceId: invoice.id } });
     const payments = [
       ...data.payments.map((pay) => ({ ...pay, kind: 'FINAL' as const })),
-      ...(data.refund ? [{ ...data.refund, kind: 'REFUND' as const }] : []),
+      ...refunds.map((pay) => ({ ...pay, kind: 'REFUND' as const })),
     ];
     for (const pay of payments) {
       await tx.payment.create({

@@ -19,6 +19,7 @@ enum Role {
   STOREKEEPER
   ACCOUNTS
   CENTRAL_STOREKEEPER // runs the Central Store, the supplier of every branch store
+  SALES_OPERATOR // Sales & Trading counter only; no access to the Service department
 }
 
 enum BranchType {
@@ -58,6 +59,20 @@ model City {
 }
 
 model Branch {
+  // Sales & Trading department (kept apart from Service)
+  salesStocks           SalesStock[]
+  salesUnits            SalesUnit[]
+  salesMovements        SalesMovement[]
+  salesPurchases        SalesPurchase[]
+  salesSupplierPayments SalesSupplierPayment[]
+  salesTransfersOut     SalesTransfer[]         @relation("SalesTransferFrom")
+  salesTransfersIn      SalesTransfer[]         @relation("SalesTransferTo")
+  salesInvoices         SalesInvoice[]
+  salesPayments         SalesPayment[]
+  salesReturns          SalesReturn[]
+  salesExpenses         SalesExpense[]
+  salesDayClosings      SalesDayClosing[]
+  salesSettings         SalesBranchSettings?
   suppliesReceived      StockSupply[]   @relation("SupplyTo")
   stockTransfersOut     StockTransfer[] @relation("StockTransferFrom")
   stockTransfersIn      StockTransfer[] @relation("StockTransferTo")
@@ -116,6 +131,19 @@ model Branch {
 // ─── Users & authentication ─────────────────────────────────────────────────
 
 model User {
+  // Sales & Trading department
+  salesMovements         SalesMovement[]
+  salesPurchases         SalesPurchase[]
+  salesSupplierPayments  SalesSupplierPayment[]
+  salesTransfersSent     SalesTransfer[]      @relation("SalesTransferSentBy")
+  salesTransfersReceived SalesTransfer[]      @relation("SalesTransferReceivedBy")
+  salesInvoicesCreated   SalesInvoice[]       @relation("SalesInvoiceCreatedBy")
+  salesInvoicesCancelled SalesInvoice[]       @relation("SalesInvoiceCancelledBy")
+  salesPayments          SalesPayment[]
+  salesReturns           SalesReturn[]
+  salesExpensesCreated   SalesExpense[]       @relation("SalesExpenseCreatedBy")
+  salesExpensesVoided    SalesExpense[]       @relation("SalesExpenseVoidedBy")
+  salesDayClosings       SalesDayClosing[]
   passwordChangedAt      DateTime?            @map("password_changed_at")
   jobsInwarded           Job[]                @relation("JobInwardBy")
   statusChanges          JobStatusHistory[]   @relation("StatusChangedBy")
@@ -422,6 +450,8 @@ model Job {
   cancelRequestedById     String?            @map("cancel_requested_by_id") @db.Uuid
   cancelRequestedBy       User?              @relation("JobCancelRequestedBy", fields: [cancelRequestedById], references: [id])
   cancelRefundMode        PaymentMode?       @map("cancel_refund_mode")
+  /// Refund split over several modes: [{ mode, amount }]. Null = all by cancelRefundMode.
+  cancelRefundSplit Json? @map("cancel_refund_split")
   statusBeforeCancel      JobStatus?         @map("status_before_cancel")
   /// Loaner phone lent to the customer. While set and not returned, the job cannot be delivered or cancelled.
   loanerModelId           String?            @map("loaner_model_id") @db.Uuid
@@ -1680,4 +1710,542 @@ model StockAdjustmentRequest {
 
   @@index([branchId, status])
   @@map("stock_adjustment_requests")
+}
+
+// ═══ Sales & Trading department ═════════════════════════════════════════════
+// Own products, stock, purchases, invoices, money and settings. Nothing here refers to a Service table other than
+// the shared branches and users, and no Service table refers to these.
+
+enum SalesCategory {
+  MOBILE
+  ACCESSORY
+  OTHER
+}
+
+enum SalesCondition {
+  NEW
+  USED // second-hand, bought or taken in exchange
+}
+
+enum SalesPayMode {
+  CASH
+  UPI
+  CARD
+  EMI // paid by a finance company
+  EXCHANGE // value of the customer's old phone
+  CREDIT_NOTE // credit from an earlier return
+}
+
+enum SalesPaymentKind {
+  RECEIPT
+  REFUND
+}
+
+enum SalesMovementType {
+  OPENING
+  PURCHASE
+  PURCHASE_CANCEL
+  TRANSFER_OUT
+  TRANSFER_IN
+  SALE
+  SALE_CANCEL
+  RETURN
+  EXCHANGE_IN
+  EXCHANGE_OUT
+  ADJUSTMENT
+}
+
+enum SalesUnitStatus {
+  IN_STOCK
+  IN_TRANSIT
+  SOLD
+  REMOVED // purchase cancelled, adjusted out, or an exchanged phone given back
+}
+
+enum SalesInvoiceStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum SalesTransferStatus {
+  SENT
+  RECEIVED
+  CANCELLED
+}
+
+model SalesSubcategory {
+  id       String        @id @default(uuid(7)) @db.Uuid
+  category SalesCategory
+  name     String
+  isActive Boolean       @default(true) @map("is_active")
+
+  products SalesProduct[]
+
+  @@unique([category, name])
+  @@map("sales_subcategories")
+}
+
+model SalesProduct {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  /// Part Code, stored in capitals.
+  code          String         @unique
+  name          String
+  category      SalesCategory
+  subcategoryId String?        @map("subcategory_id") @db.Uuid
+  brand         String?
+  model         String?
+  color         String?
+  condition     SalesCondition @default(NEW)
+  hsnCode       String?        @map("hsn_code")
+  gstRate       Decimal        @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  /// Selling rate already includes GST.
+  taxInclusive  Boolean        @default(true) @map("tax_inclusive")
+  sellingPrice  Decimal        @default(0) @map("selling_price") @db.Decimal(12, 2)
+  /// Purchase cost without GST: the newest rate, and the running average of the stock.
+  latestCost    Decimal        @default(0) @map("latest_cost") @db.Decimal(12, 2)
+  averageCost   Decimal        @default(0) @map("average_cost") @db.Decimal(12, 2)
+  warranty      String?
+  reorderLevel  Int            @default(1) @map("reorder_level")
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  subcategory   SalesSubcategory?   @relation(fields: [subcategoryId], references: [id])
+  stocks        SalesStock[]
+  units         SalesUnit[]
+  movements     SalesMovement[]
+  purchaseItems SalesPurchaseItem[]
+  transferLines SalesTransferLine[]
+  invoiceLines  SalesInvoiceLine[]
+
+  @@index([category, isActive])
+  @@map("sales_products")
+}
+
+model SalesStock {
+  id        String @id @default(uuid(7)) @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  branchId  String @map("branch_id") @db.Uuid
+  quantity  Int    @default(0)
+
+  product SalesProduct @relation(fields: [productId], references: [id])
+  branch  Branch       @relation(fields: [branchId], references: [id])
+
+  @@unique([productId, branchId])
+  @@index([branchId])
+  @@map("sales_stocks")
+}
+
+/// One physical phone.
+model SalesUnit {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  productId    String          @map("product_id") @db.Uuid
+  branchId     String          @map("branch_id") @db.Uuid
+  imei1        String
+  imei2        String?
+  /// imei1 while the phone is in stock or in transit, else null: a phone can be in stock only once, yet may come back later.
+  activeImei   String?         @unique @map("active_imei")
+  status       SalesUnitStatus @default(IN_STOCK)
+  /// What this phone cost, without GST.
+  cost         Decimal         @db.Decimal(12, 2)
+  /// Own selling rate (second-hand phones differ); null = the product's rate.
+  sellingPrice Decimal?        @map("selling_price") @db.Decimal(12, 2)
+  purchaseId   String?         @map("purchase_id") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  product      SalesProduct       @relation(fields: [productId], references: [id])
+  branch       Branch             @relation(fields: [branchId], references: [id])
+  purchase     SalesPurchase?     @relation(fields: [purchaseId], references: [id])
+  invoiceLines SalesInvoiceLine[]
+  payments     SalesPayment[]
+
+  @@index([productId, branchId, status])
+  @@index([imei1])
+  @@index([imei2])
+  @@map("sales_units")
+}
+
+/// Stock ledger: every change, never edited.
+model SalesMovement {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  productId    String            @map("product_id") @db.Uuid
+  branchId     String            @map("branch_id") @db.Uuid
+  type         SalesMovementType
+  quantity     Int
+  balanceAfter Int               @map("balance_after")
+  unitCost     Decimal?          @map("unit_cost") @db.Decimal(12, 2)
+  imeis        String[]          @default([])
+  reference    String?
+  note         String?
+  createdById  String            @map("created_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  product   SalesProduct @relation(fields: [productId], references: [id])
+  branch    Branch       @relation(fields: [branchId], references: [id])
+  createdBy User         @relation(fields: [createdById], references: [id])
+
+  @@index([branchId, createdAt])
+  @@index([productId, branchId, createdAt])
+  @@map("sales_movements")
+}
+
+model SalesSupplier {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @unique
+  phone     String?
+  gstin     String?
+  address   String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  purchases SalesPurchase[]
+  payments  SalesSupplierPayment[]
+
+  @@map("sales_suppliers")
+}
+
+model SalesPurchase {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  billNumber   String    @map("bill_number")
+  supplierId   String    @map("supplier_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  purchaseDate String    @map("purchase_date")
+  subtotal     Decimal   @db.Decimal(12, 2)
+  discount     Decimal   @default(0) @db.Decimal(12, 2)
+  gstAmount    Decimal   @default(0) @map("gst_amount") @db.Decimal(12, 2)
+  total        Decimal   @db.Decimal(12, 2)
+  note         String?
+  cancelledAt  DateTime? @map("cancelled_at")
+  cancelReason String?   @map("cancel_reason")
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  supplier  SalesSupplier          @relation(fields: [supplierId], references: [id])
+  branch    Branch                 @relation(fields: [branchId], references: [id])
+  createdBy User                   @relation(fields: [createdById], references: [id])
+  items     SalesPurchaseItem[]
+  units     SalesUnit[]
+  payments  SalesSupplierPayment[]
+
+  @@index([branchId, purchaseDate])
+  @@index([supplierId])
+  @@map("sales_purchases")
+}
+
+model SalesPurchaseItem {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  purchaseId String  @map("purchase_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  quantity   Int
+  /// Rate on the supplier's bill, without GST.
+  rate       Decimal @db.Decimal(12, 2)
+  gstRate    Decimal @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  /// Rate after this line's share of the bill discount, without GST.
+  unitCost   Decimal @map("unit_cost") @db.Decimal(12, 2)
+  lineTotal  Decimal @map("line_total") @db.Decimal(12, 2)
+
+  purchase SalesPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  SalesProduct  @relation(fields: [productId], references: [id])
+
+  @@index([purchaseId])
+  @@index([productId])
+  @@map("sales_purchase_items")
+}
+
+model SalesSupplierPayment {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  supplierId  String       @map("supplier_id") @db.Uuid
+  purchaseId  String?      @map("purchase_id") @db.Uuid
+  branchId    String       @map("branch_id") @db.Uuid
+  mode        SalesPayMode
+  amount      Decimal      @db.Decimal(12, 2)
+  reference   String?
+  createdById String       @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  supplier  SalesSupplier  @relation(fields: [supplierId], references: [id])
+  purchase  SalesPurchase? @relation(fields: [purchaseId], references: [id])
+  branch    Branch         @relation(fields: [branchId], references: [id])
+  createdBy User           @relation(fields: [createdById], references: [id])
+
+  @@index([supplierId])
+  @@index([branchId, createdAt])
+  @@map("sales_supplier_payments")
+}
+
+model SalesTransfer {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  transferNumber String              @unique @map("transfer_number")
+  fromBranchId   String              @map("from_branch_id") @db.Uuid
+  toBranchId     String              @map("to_branch_id") @db.Uuid
+  status         SalesTransferStatus @default(SENT)
+  note           String?
+  sentById       String              @map("sent_by_id") @db.Uuid
+  sentAt         DateTime            @default(now()) @map("sent_at")
+  receivedById   String?             @map("received_by_id") @db.Uuid
+  receivedAt     DateTime?           @map("received_at")
+
+  fromBranch Branch              @relation("SalesTransferFrom", fields: [fromBranchId], references: [id])
+  toBranch   Branch              @relation("SalesTransferTo", fields: [toBranchId], references: [id])
+  sentBy     User                @relation("SalesTransferSentBy", fields: [sentById], references: [id])
+  receivedBy User?               @relation("SalesTransferReceivedBy", fields: [receivedById], references: [id])
+  lines      SalesTransferLine[]
+
+  @@index([toBranchId, status])
+  @@index([fromBranchId, status])
+  @@map("sales_transfers")
+}
+
+model SalesTransferLine {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  transferId String   @map("transfer_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  quantity   Int
+  /// The phones sent (mobiles only).
+  unitIds    String[] @default([]) @map("unit_ids") @db.Uuid
+  imeis      String[] @default([])
+
+  transfer SalesTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  product  SalesProduct  @relation(fields: [productId], references: [id])
+
+  @@index([transferId])
+  @@map("sales_transfer_lines")
+}
+
+model SalesInvoice {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  invoiceNumber   String             @unique @map("invoice_number")
+  branchId        String             @map("branch_id") @db.Uuid
+  isGst           Boolean            @map("is_gst")
+  customerName    String             @map("customer_name")
+  customerPhone   String             @map("customer_phone")
+  customerAddress String?            @map("customer_address")
+  customerGstin   String?            @map("customer_gstin")
+  /// GST state code of the place of supply (GST bills).
+  placeOfSupply   String?            @map("place_of_supply")
+  /// Another state than the shop's: IGST instead of CGST + SGST.
+  isInterState    Boolean            @default(false) @map("is_inter_state")
+  grossAmount     Decimal            @map("gross_amount") @db.Decimal(12, 2)
+  discount        Decimal            @default(0) @db.Decimal(12, 2)
+  taxable         Decimal            @db.Decimal(12, 2)
+  gstAmount       Decimal            @default(0) @map("gst_amount") @db.Decimal(12, 2)
+  total           Decimal            @db.Decimal(12, 2)
+  /// Everything received on this invoice (all modes).
+  paid            Decimal            @default(0) @db.Decimal(12, 2)
+  /// Part of later returns that reduced the balance due instead of being refunded.
+  returnAdjusted  Decimal            @default(0) @map("return_adjusted") @db.Decimal(12, 2)
+  /// total − paid − returnAdjusted; 0 once cancelled.
+  due             Decimal            @default(0) @db.Decimal(12, 2)
+  /// Shop name, address, GSTIN, terms as printed on the day of sale.
+  shop            Json
+  status          SalesInvoiceStatus @default(ACTIVE)
+  cancelledAt     DateTime?          @map("cancelled_at")
+  cancelledById   String?            @map("cancelled_by_id") @db.Uuid
+  cancelReason    String?            @map("cancel_reason")
+  createdById     String             @map("created_by_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  branch      Branch             @relation(fields: [branchId], references: [id])
+  createdBy   User               @relation("SalesInvoiceCreatedBy", fields: [createdById], references: [id])
+  cancelledBy User?              @relation("SalesInvoiceCancelledBy", fields: [cancelledById], references: [id])
+  lines       SalesInvoiceLine[]
+  payments    SalesPayment[]
+  returns     SalesReturn[]
+
+  @@index([branchId, createdAt])
+  @@index([customerPhone])
+  @@map("sales_invoices")
+}
+
+model SalesInvoiceLine {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  invoiceId    String         @map("invoice_id") @db.Uuid
+  productId    String         @map("product_id") @db.Uuid
+  unitId       String?        @map("unit_id") @db.Uuid
+  // What was sold, as it was on the day of sale.
+  category     SalesCategory
+  subcategory  String?
+  code         String
+  name         String
+  brand        String?
+  model        String?
+  condition    SalesCondition
+  imei1        String?
+  imei2        String?
+  serialNumber String?        @map("serial_number")
+  hsnCode      String?        @map("hsn_code")
+  gstRate      Decimal        @map("gst_rate") @db.Decimal(5, 2)
+  quantity     Int
+  rate         Decimal        @db.Decimal(12, 2)
+  discount     Decimal        @default(0) @db.Decimal(12, 2)
+  taxable      Decimal        @db.Decimal(12, 2)
+  gstAmount    Decimal        @map("gst_amount") @db.Decimal(12, 2)
+  amount       Decimal        @db.Decimal(12, 2)
+  /// Purchase cost per piece on the day of sale, without GST.
+  unitCost     Decimal        @map("unit_cost") @db.Decimal(12, 2)
+  warranty     String?
+  returnedQty  Int            @default(0) @map("returned_qty")
+  sortOrder    Int            @default(0) @map("sort_order")
+
+  invoice     SalesInvoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product     SalesProduct      @relation(fields: [productId], references: [id])
+  unit        SalesUnit?        @relation(fields: [unitId], references: [id])
+  returnLines SalesReturnLine[]
+
+  @@index([invoiceId])
+  @@index([productId])
+  @@map("sales_invoice_lines")
+}
+
+model SalesPayment {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  branchId     String           @map("branch_id") @db.Uuid
+  invoiceId    String           @map("invoice_id") @db.Uuid
+  returnId     String?          @map("return_id") @db.Uuid
+  kind         SalesPaymentKind
+  mode         SalesPayMode
+  amount       Decimal          @db.Decimal(12, 2)
+  /// UPI / card reference, finance company, or credit note number.
+  reference    String?
+  /// The old phone taken in (mode EXCHANGE).
+  unitId       String?          @map("unit_id") @db.Uuid
+  receivedById String           @map("received_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  branch     Branch       @relation(fields: [branchId], references: [id])
+  invoice    SalesInvoice @relation(fields: [invoiceId], references: [id])
+  return     SalesReturn? @relation(fields: [returnId], references: [id])
+  unit       SalesUnit?   @relation(fields: [unitId], references: [id])
+  receivedBy User         @relation(fields: [receivedById], references: [id])
+
+  @@index([invoiceId])
+  @@index([branchId, createdAt])
+  @@map("sales_payments")
+}
+
+/// Goods taken back against an invoice (credit note).
+model SalesReturn {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  returnNumber  String   @unique @map("return_number")
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  reason        String
+  taxable       Decimal  @db.Decimal(12, 2)
+  gstAmount     Decimal  @map("gst_amount") @db.Decimal(12, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  /// total = taken off the balance due + refunded in money + kept as credit for the next bill.
+  adjustedToDue Decimal  @default(0) @map("adjusted_to_due") @db.Decimal(12, 2)
+  refunded      Decimal  @default(0) @db.Decimal(12, 2)
+  credit        Decimal  @default(0) @db.Decimal(12, 2)
+  creditUsed    Decimal  @default(0) @map("credit_used") @db.Decimal(12, 2)
+  createdById   String   @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  invoice   SalesInvoice      @relation(fields: [invoiceId], references: [id])
+  branch    Branch            @relation(fields: [branchId], references: [id])
+  createdBy User              @relation(fields: [createdById], references: [id])
+  lines     SalesReturnLine[]
+  payments  SalesPayment[]
+
+  @@index([branchId, createdAt])
+  @@index([invoiceId])
+  @@map("sales_returns")
+}
+
+model SalesReturnLine {
+  id            String  @id @default(uuid(7)) @db.Uuid
+  returnId      String  @map("return_id") @db.Uuid
+  invoiceLineId String  @map("invoice_line_id") @db.Uuid
+  quantity      Int
+  taxable       Decimal @db.Decimal(12, 2)
+  gstAmount     Decimal @map("gst_amount") @db.Decimal(12, 2)
+  amount        Decimal @db.Decimal(12, 2)
+  /// False for a damaged piece: it does not go back to stock and its cost stays a loss.
+  restocked     Boolean @default(true)
+
+  return      SalesReturn      @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  invoiceLine SalesInvoiceLine @relation(fields: [invoiceLineId], references: [id])
+
+  @@index([returnId])
+  @@index([invoiceLineId])
+  @@map("sales_return_lines")
+}
+
+model SalesExpense {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  branchId    String       @map("branch_id") @db.Uuid
+  category    String
+  description String
+  amount      Decimal      @db.Decimal(12, 2)
+  mode        SalesPayMode
+  expenseDate String       @map("expense_date")
+  createdById String       @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+  voidedAt    DateTime?    @map("voided_at")
+  voidedById  String?      @map("voided_by_id") @db.Uuid
+  voidReason  String?      @map("void_reason")
+
+  branch    Branch @relation(fields: [branchId], references: [id])
+  createdBy User   @relation("SalesExpenseCreatedBy", fields: [createdById], references: [id])
+  voidedBy  User?  @relation("SalesExpenseVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([branchId, expenseDate])
+  @@map("sales_expenses")
+}
+
+model SalesDayClosing {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  date         String
+  expectedCash Decimal  @map("expected_cash") @db.Decimal(12, 2)
+  countedCash  Decimal  @map("counted_cash") @db.Decimal(12, 2)
+  note         String?
+  closedById   String   @map("closed_by_id") @db.Uuid
+  closedAt     DateTime @default(now()) @map("closed_at")
+
+  branch   Branch @relation(fields: [branchId], references: [id])
+  closedBy User   @relation(fields: [closedById], references: [id])
+
+  @@unique([branchId, date])
+  @@map("sales_day_closings")
+}
+
+/// Last number used in each series (invoice prefix + financial year, transfers, credit notes, part codes).
+model SalesCounter {
+  key       String @id
+  lastValue Int    @map("last_value")
+
+  @@map("sales_counters")
+}
+
+model SalesSettings {
+  id               String  @id @default("default")
+  /// LATEST or AVERAGE purchase cost for accessories / others; phones always use their own cost.
+  costMethod       String  @default("LATEST") @map("cost_method")
+  taxInclusive     Boolean @default(true) @map("tax_inclusive")
+  /// { MOBILE | ACCESSORY | OTHER: { gstRate, hsnCode, warranty, warrantyTerms } }
+  categoryDefaults Json    @map("category_defaults")
+
+  @@map("sales_settings")
+}
+
+/// Printed on the branch's sales invoices; blank fields fall back to Shop Settings.
+model SalesBranchSettings {
+  branchId            String  @id @map("branch_id") @db.Uuid
+  shopName            String? @map("shop_name")
+  gstin               String?
+  address             String?
+  phone               String?
+  email               String?
+  invoiceTerms        String? @map("invoice_terms")
+  gstPrefix           String? @map("gst_prefix")
+  billPrefix          String? @map("bill_prefix")
+  /// Most a counter user (CCO, Sales Operator) may go below the selling rate, discount included.
+  maxDiscountPercent  Decimal @default(10) @map("max_discount_percent") @db.Decimal(5, 2)
+  counterCanEditRate  Boolean @default(true) @map("counter_can_edit_rate")
+  counterCanReturn    Boolean @default(true) @map("counter_can_return")
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@map("sales_branch_settings")
 }

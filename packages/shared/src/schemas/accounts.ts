@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ROLES, type Role } from '../roles.js';
-import { PAYMENT_MODES, type PaymentMode } from './jobs.js';
+import { PAYMENT_MODES, paymentSplitSchema, type PaymentMode } from './jobs.js';
 
 /** Roles that see money (day book) and record expenses. */
 export const ACCOUNTS_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.ACCOUNTS, ROLES.CCO];
@@ -38,6 +38,8 @@ export const expenseCreateSchema = z.object({
   description: z.string().trim().min(2, 'Describe the expense').max(200),
   amount: z.coerce.number('Enter amount').min(0.01, 'Enter amount').max(10_000_000).multipleOf(0.01, 'Max 2 decimal places'),
   mode: z.enum(PAYMENT_MODES).default('CASH'),
+  /** Paid in several modes: saved as one entry per mode. */
+  split: paymentSplitSchema,
   expenseDate: businessDate.optional(), // defaults to today
 });
 export type ExpenseCreateInput = z.input<typeof expenseCreateSchema>;
