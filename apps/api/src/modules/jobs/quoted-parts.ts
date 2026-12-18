@@ -56,6 +56,14 @@ export const quotedPartSelect = {
   color: true,
   quantity: true,
   unitPrice: true,
+  part: {
+    select: {
+      fits: {
+        select: { brand: { select: { id: true, name: true } }, deviceModel: { select: { id: true, name: true } } },
+        orderBy: { sortOrder: 'asc' },
+      },
+    },
+  },
 } satisfies Prisma.JobQuotedPartSelect;
 
 type QuotedRow = Prisma.JobQuotedPartGetPayload<{ select: typeof quotedPartSelect }>;
@@ -68,7 +76,12 @@ export async function toQuotedPartDtos(rows: QuotedRow[], branchId: string): Pro
     select: { partId: true, quantity: true },
   });
   const stockOf = new Map(stocks.map((s) => [s.partId, s.quantity]));
-  return rows.map((r) => ({ ...r, unitPrice: r.unitPrice.toNumber(), stock: stockOf.get(r.partId) ?? 0 }));
+  return rows.map(({ part, ...r }) => ({
+    ...r,
+    unitPrice: r.unitPrice.toNumber(),
+    stock: stockOf.get(r.partId) ?? 0,
+    fits: part.fits.map((f) => ({ brand: f.brand, model: f.deviceModel })),
+  }));
 }
 
 const COUNTER_ROLES: readonly string[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.CCO];

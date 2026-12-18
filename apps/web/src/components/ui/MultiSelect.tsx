@@ -19,6 +19,8 @@ type Props = {
   footer?: ReactNode;
   /** Label for a closed field with several ticked (default "N selected"). */
   summary?: (count: number) => string;
+  /** Keep the dropdown open and keep the search query while a child overlay (e.g. a modal) is open. */
+  holdOpen?: boolean;
   className?: string;
 };
 
@@ -33,7 +35,7 @@ function rank(label: string, q: string) {
  * Type-to-search list where several entries can be ticked. The list stays open while ticking; click a ticked entry
  * again to untick it. Keyboard: ↑ ↓, Enter or Space ticks, Esc closes.
  */
-export function MultiSelect({ value, onChange, options, placeholder = 'All', disabled, emptyText = 'No matches', onSearchChange, inputRef, footer, summary, className = '' }: Props) {
+export function MultiSelect({ value, onChange, options, placeholder = 'All', disabled, emptyText = 'No matches', onSearchChange, inputRef, footer, summary, holdOpen = false, className = '' }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -54,12 +56,16 @@ export function MultiSelect({ value, onChange, options, placeholder = 'All', dis
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
+      if (holdOpen) return;
       const t = e.target as Node;
-      if (!wrapRef.current?.contains(t) && !floating.listRef.current?.contains(t)) setOpen(false);
+      if (!wrapRef.current?.contains(t) && !floating.listRef.current?.contains(t)) {
+        setOpen(false);
+        if (query) (setQuery(''), onSearchChange?.(''));
+      }
     };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
-  }, [floating.listRef]);
+  }, [floating.listRef, holdOpen, query, onSearchChange]);
 
   const toggle = (v: string) => onChange(chosen.has(v) ? value.filter((x) => x !== v) : [...value, v]);
   const allShown = filtered.length > 0 && filtered.every((o) => chosen.has(o.value));
@@ -89,7 +95,7 @@ export function MultiSelect({ value, onChange, options, placeholder = 'All', dis
           onSearchChange?.(e.target.value);
         }}
         onBlur={() => {
-          if (query) (setQuery(''), onSearchChange?.(''));
+          if (!holdOpen && query) (setQuery(''), onSearchChange?.(''));
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -151,7 +157,7 @@ export function MultiSelect({ value, onChange, options, placeholder = 'All', dis
                   aria-selected={on}
                   onClick={() => toggle(o.value)}
                   onMouseEnter={() => setActive(i)}
-                  className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2 transition-colors duration-150 ${i === active ? 'bg-brand-50 text-brand-700' : ''}`}
+                  className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 transition-colors duration-150 ${i === active ? 'bg-brand-50 text-brand-700' : ''}`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span className={`grid size-4 shrink-0 place-items-center rounded border transition-colors duration-150 ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white'}`}>
@@ -160,7 +166,12 @@ export function MultiSelect({ value, onChange, options, placeholder = 'All', dis
                     <span className={on ? 'font-medium' : ''}>{o.label}</span>
                     {o.badge}
                   </span>
-                  {o.hint && <span className="shrink-0 text-xs text-slate-500">{o.hint}</span>}
+                  {(o.action || o.hint) && (
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                      {o.action}
+                      {o.hint && <span className="text-xs text-slate-500">{o.hint}</span>}
+                    </span>
+                  )}
                 </li>
               );
             })}

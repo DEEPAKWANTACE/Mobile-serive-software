@@ -3,8 +3,8 @@ import { inputClass } from './Field';
 import { useFloatingList } from './floating';
 import { focusNextField } from '@/lib/enter-to-next';
 
-/** `badge`: shown right after the label (e.g. stock); `hint`: pushed to the far right. */
-export type ComboOption = { value: string; label: string; hint?: string; badge?: ReactNode };
+/** `badge`: shown right after the label (e.g. stock); `hint`: pushed to the far right; `action`: interactive button before `hint`. */
+export type ComboOption = { value: string; label: string; hint?: string; badge?: ReactNode; action?: ReactNode };
 
 type Props = {
   value: string;

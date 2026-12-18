@@ -1,7 +1,9 @@
 import { useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
-import type { Paginated, PartLookupDto } from '@msm/shared';
+import { Search, Smartphone } from 'lucide-react';
+import type { Paginated, PartFitDto, PartLookupDto } from '@msm/shared';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
 import { MultiSelect } from '@/components/ui/MultiSelect';
 import { inputClass } from '@/components/ui/Field';
 import { api } from '@/lib/api-client';
@@ -17,6 +19,14 @@ export type QuotedPick = {
   unitPrice: number;
   quantity: number;
   stock: number | null;
+  fits?: PartFitDto[];
+};
+
+type CompatiblePartInfo = {
+  code: string;
+  name: string;
+  color: string | null;
+  fits: PartFitDto[];
 };
 
 export const quotedTotal = (picks: { unitPrice: number; quantity: number }[]) =>
@@ -29,6 +39,116 @@ export function StockBadge({ qty, reorderLevel = 0 }: { qty: number | null; reor
 }
 
 const partLabel = (p: { name: string; color: string | null }) => `${p.name}${p.color ? ` · ${p.color}` : ''}`;
+
+function groupFitsByBrand(fits: PartFitDto[]) {
+  const groups = new Map<string, { brandId: string; brandName: string; anyModel: boolean; models: { id: string; name: string }[] }>();
+  for (const f of fits) {
+    let g = groups.get(f.brand.id);
+    if (!g) {
+      g = { brandId: f.brand.id, brandName: f.brand.name, anyModel: false, models: [] };
+      groups.set(f.brand.id, g);
+    }
+    if (!f.model) {
+      g.anyModel = true;
+    } else if (!g.models.some((m) => m.id === f.model!.id)) {
+      g.models.push(f.model);
+    }
+  }
+  return [...groups.values()];
+}
+
+function CompatibleModelsButton({ fits, onClick }: { fits: PartFitDto[]; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      }}
+      title="View compatible models"
+      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700 transition-all duration-150 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 active:scale-[0.97]"
+    >
+      <Smartphone className="size-3.5 text-slate-500" aria-hidden />
+      <span>Compatible models{fits.length ? ` (${fits.length})` : ''}</span>
+    </button>
+  );
+}
+
+function CompatibleModelsModal({
+  part,
+  currentModelId,
+  onClose,
+}: {
+  part: CompatiblePartInfo | null;
+  currentModelId?: string | null;
+  onClose: () => void;
+}) {
+  const groups = part ? groupFitsByBrand(part.fits) : [];
+  return (
+    <Modal open={!!part} onClose={onClose} title="Compatible models" size="md">
+      {part && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700">{part.code}</span>
+            <span className="font-medium text-slate-900">{partLabel(part)}</span>
+          </div>
+          {!groups.length ? (
+            <p className="rounded-md bg-slate-50 px-3 py-3 text-sm text-slate-600">
+              Fits <span className="font-medium text-slate-800">any phone</span> — no specific brand or model was selected when this part was created.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {groups.map((g) => (
+                <div key={g.brandId} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-800">{g.brandName}</span>
+                    {g.models.length > 0 && (
+                      <span className="text-xs text-slate-500">
+                        {g.models.length} model{g.models.length === 1 ? '' : 's'}
+                        {g.anyModel ? ' + any model' : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {g.anyModel && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                        Any model of {g.brandName}
+                      </span>
+                    )}
+                    {g.models.map((m) => {
+                      const isCurrent = !!currentModelId && m.id === currentModelId;
+                      return (
+                        <span
+                          key={m.id}
+                          className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                            isCurrent
+                              ? 'border-brand-300 bg-brand-50 font-semibold text-brand-700'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {m.name}
+                          {isCurrent ? ' (Selected)' : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-end pt-1">
+            <Button variant="secondary" size="sm" onClick={onClose}>Close</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 /**
  * Parts of the chosen model with code, stock and customer rate; tap "Add" to put one on the job sheet.
@@ -49,6 +169,7 @@ export function QuotedPartsEditor({
   onChange: (next: QuotedPick[]) => void;
 }) {
   const [search, setSearch] = useState('');
+  const [viewingPart, setViewingPart] = useState<CompatiblePartInfo | null>(null);
   const term = search.trim();
   const parts = useQuery({
     queryKey: ['parts', 'cco-stock', 'job', modelId, branchId, term],
@@ -67,7 +188,7 @@ export function QuotedPartsEditor({
   const add = (p: PartLookupDto) => {
     const cur = picked.get(p.id);
     if (cur) return onChange(value.map((v) => (v.partId === p.id ? { ...v, quantity: Math.min(20, v.quantity + 1) } : v)));
-    onChange([...value, { partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock }]);
+    onChange([...value, { partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock, fits: p.fits }]);
   };
   const setQty = (partId: string, quantity: number) =>
     onChange(quantity < 1 ? value.filter((v) => v.partId !== partId) : value.map((v) => (v.partId === partId ? { ...v, quantity: Math.min(20, quantity) } : v)));
@@ -112,8 +233,11 @@ export function QuotedPartsEditor({
                   <tr key={p.id} className={inList ? 'bg-brand-50/60' : ''}>
                     <td className="px-3 py-1.5 font-mono text-xs font-semibold whitespace-nowrap">{p.code}</td>
                     <td className="px-3 py-1.5">
-                      {partLabel(p)}
+                      <div>{partLabel(p)}</div>
                       {(p.category || p.subcategory) && <span className="block text-xs text-slate-500">{[p.category, p.subcategory].filter(Boolean).join(' › ')}</span>}
+                      <div className="mt-1">
+                        <CompatibleModelsButton fits={p.fits} onClick={() => setViewingPart(p)} />
+                      </div>
                     </td>
                     <td className="px-3 py-1.5 text-right"><StockBadge qty={p.stock} reorderLevel={p.reorderLevel} /></td>
                     <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">{formatCurrency(p.sellingPrice)}</td>
@@ -134,7 +258,8 @@ export function QuotedPartsEditor({
         </div>
       )}
 
-      {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
+      {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} currentModelId={modelId} />}
+      <CompatibleModelsModal part={viewingPart} currentModelId={modelId} onClose={() => setViewingPart(null)} />
     </div>
   );
 }
@@ -153,6 +278,7 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
   onChange: (next: QuotedPick[]) => void;
 }) {
   const [search, setSearch] = useState('');
+  const [viewingPart, setViewingPart] = useState<CompatiblePartInfo | null>(null);
   const term = search.trim();
   const parts = useQuery({
     queryKey: ['parts', 'cco-stock', 'job-picker', modelId, branchId, term],
@@ -174,7 +300,7 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
       .filter((id) => !value.some((v) => v.partId === id))
       .map((id) => rows.find((r) => r.id === id))
       .filter((p): p is PartLookupDto => !!p)
-      .map((p) => ({ partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock }));
+      .map((p) => ({ partId: p.id, code: p.code, name: p.name, color: p.color, unitPrice: p.sellingPrice, quantity: 1, stock: p.stock, fits: p.fits }));
     onChange([...keep, ...added]);
   };
   const setQty = (partId: string, quantity: number) =>
@@ -188,6 +314,7 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
         onChange={pickIds}
         onSearchChange={setSearch}
         inputRef={inputRef}
+        holdOpen={!!viewingPart}
         placeholder={modelId ? 'Tick parts of this model, or type code / name' : 'Type a part code or name'}
         summary={(n) => `${n} part${n === 1 ? '' : 's'} · ${formatCurrency(total)}`}
         emptyText={parts.isLoading ? 'Loading parts…' : !modelId && !term ? 'Type a part code or name' : 'No part found'}
@@ -195,6 +322,7 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
           value: p.id,
           label: `${p.code} · ${partLabel(p)}`,
           badge: <StockBadge qty={p.stock} reorderLevel={p.reorderLevel} />,
+          action: <CompatibleModelsButton fits={p.fits} onClick={() => setViewingPart(p)} />,
           hint: formatCurrency(p.sellingPrice),
         }))}
         footer={
@@ -206,7 +334,8 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
           ) : null
         }
       />
-      {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} />}
+      {value.length > 0 && <QuotedPartsList picks={value} onQty={setQty} currentModelId={modelId} />}
+      <CompatibleModelsModal part={viewingPart} currentModelId={modelId} onClose={() => setViewingPart(null)} />
     </div>
   );
 }
@@ -215,21 +344,31 @@ export function QuotedPartsPicker({ modelId, branchId, value, onChange, inputRef
  * The parts on the job sheet with quantity controls (or read-only when `onQty` is omitted).
  * `onUse`: a "Use" button per part (take it from stock and put it on the bill).
  */
-export function QuotedPartsList({ picks, onQty, onUse, usingId }: {
+export function QuotedPartsList({ picks, onQty, onUse, usingId, currentModelId }: {
   picks: QuotedPick[];
   onQty?: (partId: string, quantity: number) => void;
   onUse?: (pick: QuotedPick) => void;
   usingId?: string | null;
+  currentModelId?: string | null;
 }) {
+  const [viewingPart, setViewingPart] = useState<CompatiblePartInfo | null>(null);
   return (
     <div>
       <div className="mb-1.5 text-sm font-medium text-slate-700">Parts on this job sheet</div>
       <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
         {picks.map((p) => (
           <li key={p.partId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <span className="min-w-0">
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold">{p.code}</span> {partLabel(p)}
-              <span className="ml-2"><StockBadge qty={p.stock} /></span>
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="min-w-0">
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold">{p.code}</span> {partLabel(p)}
+              </span>
+              <StockBadge qty={p.stock} />
+              {p.fits && (
+                <CompatibleModelsButton
+                  fits={p.fits}
+                  onClick={() => setViewingPart({ code: p.code, name: p.name, color: p.color, fits: p.fits ?? [] })}
+                />
+              )}
             </span>
             <span className="flex items-center gap-2">
               {onQty ? (
@@ -264,6 +403,7 @@ export function QuotedPartsList({ picks, onQty, onUse, usingId }: {
           <span>{formatCurrency(quotedTotal(picks))}</span>
         </li>
       </ul>
+      <CompatibleModelsModal part={viewingPart} currentModelId={currentModelId} onClose={() => setViewingPart(null)} />
     </div>
   );
 }

@@ -16,7 +16,7 @@ const EDITABLE_STATUSES: readonly JobStatus[] = [
 ];
 
 const picksOf = (job: JobDto): QuotedPick[] =>
-  job.quotedParts.map((p) => ({ partId: p.partId, code: p.code, name: p.name, color: p.color, unitPrice: p.unitPrice, quantity: p.quantity, stock: p.stock }));
+  job.quotedParts.map((p) => ({ partId: p.partId, code: p.code, name: p.name, color: p.color, unitPrice: p.unitPrice, quantity: p.quantity, stock: p.stock, fits: p.fits }));
 
 /** Parts picked for the phone's model on the job sheet, with code, live stock and price. Shown to every role. */
 export function QuotedPartsCard({ job }: { job: JobDto }) {
@@ -54,6 +54,7 @@ export function QuotedPartsCard({ job }: { job: JobDto }) {
           picks={picksOf(job)}
           onUse={canUse ? (p) => use.mutate(p) : undefined}
           usingId={use.isPending ? (use.variables?.partId ?? null) : null}
+          currentModelId={job.manualModel ? null : (job.model?.id ?? null)}
         />
       ) : (
         <p className="text-sm text-slate-500">No parts were picked on the job sheet.</p>

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { listQuerySchema, optionalText, queryList } from './common.js';
-import type { JobPartDto } from './inventory.js';
+import type { JobPartDto, PartFitDto } from './inventory.js';
 import { ROLES, type Role } from '../roles.js';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -910,6 +910,8 @@ export type JobQuotedPartDto = {
   unitPrice: number;
   /** Stock now at the branch that has the phone. */
   stock: number;
+  /** Models this part fits (empty = any phone). */
+  fits: PartFitDto[];
 };
 
 /** Loaner phone lent to the customer for this job. */
