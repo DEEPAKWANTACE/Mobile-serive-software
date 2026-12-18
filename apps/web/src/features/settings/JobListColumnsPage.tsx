@@ -87,21 +87,21 @@ export function JobListColumnsPage() {
               <tr>
                 <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2.5 text-left font-semibold text-slate-700">Column <span className="font-normal text-slate-500">(top = left)</span></th>
                 {ROLE_VALUES.map((role) => (
-                  <th key={role} className="px-3 py-2.5 text-center font-semibold text-slate-700">
+                  <th key={role} className="px-2 py-2.5 text-center font-semibold text-slate-700">
                     <div>{ROLE_LABELS[role]}</div>
                     <div className={`text-xs font-normal ${draft[role].length + 1 > COMFORTABLE_COLUMNS ? 'text-orange-600' : 'text-slate-500'}`}>
                       {draft[role].length + 1} columns{draft[role].length + 1 > COMFORTABLE_COLUMNS ? ' · will scroll' : ''}
                     </div>
                   </th>
                 ))}
-                <th className="px-3 py-2.5 text-center font-semibold text-slate-700">All roles</th>
+                <th className="px-1 py-2.5 text-center font-semibold text-slate-700">All roles</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               <tr className="bg-slate-50/50">
                 <td className="sticky left-0 bg-slate-50 px-3 py-2 font-medium text-slate-500">Job Sheet ID</td>
                 {ROLE_VALUES.map((role) => (
-                  <td key={role} className="px-3 py-2 text-center"><Check className="mx-auto size-4 text-slate-400" aria-label="Always shown" /></td>
+                  <td key={role} className="px-2 py-2 text-center"><Check className="mx-auto size-4 text-slate-400" aria-label="Always shown" /></td>
                 ))}
                 <td className="px-3 py-2 text-center text-xs text-slate-400">Always</td>
               </tr>
@@ -121,15 +121,26 @@ export function JobListColumnsPage() {
                           onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', column); setDragging(column); }}
                           onDragEnd={() => setDragging(null)}
                           title="Drag to reorder"
-                          className="cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing"
+                          className="hidden h-9 w-6 shrink-0 cursor-grab place-items-center sm:grid rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 active:cursor-grabbing"
                         >
-                          <GripVertical className="size-4" />
+                          <GripVertical className="size-5" />
                         </span>
-                        <div className="flex flex-col">
-                          <button type="button" onClick={() => move(column, index - 1)} disabled={index === 0} aria-label={`Move ${JOB_LIST_COLUMN_LABELS[column]} left`} className="rounded text-slate-500 hover:bg-slate-100 disabled:opacity-25"><ArrowUp className="size-3.5" /></button>
-                          <button type="button" onClick={() => move(column, index + 1)} disabled={index === draft.order.length - 1} aria-label={`Move ${JOB_LIST_COLUMN_LABELS[column]} right`} className="rounded text-slate-500 hover:bg-slate-100 disabled:opacity-25"><ArrowDown className="size-3.5" /></button>
+                        <div className="flex shrink-0 gap-1">
+                          {([[-1, 'up', ArrowUp], [1, 'down', ArrowDown]] as const).map(([step, word, Icon]) => (
+                            <button
+                              key={word}
+                              type="button"
+                              onClick={() => move(column, index + step)}
+                              disabled={index + step < 0 || index + step >= draft.order.length}
+                              aria-label={`Move ${JOB_LIST_COLUMN_LABELS[column]} ${word}`}
+                              title={`Move ${word}`}
+                              className="grid size-9 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 active:scale-95 disabled:pointer-events-none disabled:opacity-30"
+                            >
+                              <Icon className="size-5" />
+                            </button>
+                          ))}
                         </div>
-                        <div>
+                        <div className="min-w-24 sm:min-w-28">
                           <div className="font-medium text-slate-900">{JOB_LIST_COLUMN_LABELS[column]}</div>
                           {JOB_LIST_COLUMN_HINTS[column] && <div className="max-w-64 text-xs text-slate-500">{JOB_LIST_COLUMN_HINTS[column]}</div>}
                         </div>
@@ -138,7 +149,7 @@ export function JobListColumnsPage() {
                     {ROLE_VALUES.map((role) => {
                       const on = draft[role].includes(column);
                       return (
-                        <td key={role} className="px-3 py-2 text-center">
+                        <td key={role} className="px-2 py-2 text-center">
                           <button
                             type="button"
                             role="checkbox"
@@ -152,8 +163,8 @@ export function JobListColumnsPage() {
                         </td>
                       );
                     })}
-                    <td className="px-3 py-2 text-center">
-                      <div className="flex justify-center gap-1">
+                    <td className="px-1 py-2 text-center">
+                      <div className="flex justify-center">
                         <button type="button" onClick={() => setRow(column, true)} disabled={onFor === ROLE_VALUES.length} className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-30">All</button>
                         <button type="button" onClick={() => setRow(column, false)} disabled={onFor === 0} className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30">None</button>
                       </div>
