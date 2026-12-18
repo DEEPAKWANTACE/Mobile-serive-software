@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { PART_WARRANTY_OPTIONS, linkKey, linkLabel, parseLink, type PartCategoryDto, type PartLookupDto } from '@msm/shared';
+import { linkKey, linkLabel, parseLink, type PartCategoryDto, type PartLookupDto } from '@msm/shared';
 import { useBulkRun } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { inputClass } from '@/components/ui/Field';
+import { useServiceList } from '@/features/masters/useServiceList';
 import { api } from '@/lib/api-client';
 
 type Need = 'category' | 'pct' | 'warranty' | 'number';
@@ -75,6 +76,7 @@ export function ListBarRow({ children }: { children: ReactNode }) {
 
 function BulkEditor({ rows, selected, onSelectedChange, categories, canHide, hiddenView }: Props) {
   const [value, setValue] = useState('');
+  const warranties = useServiceList('PART_WARRANTY');
   const [target, setTarget] = useState('');
   const [asking, setAsking] = useState(false);
   const { busy, run } = useBulkRun({ selected, onSelectedChange, noun: 'part' });
@@ -155,7 +157,7 @@ function BulkEditor({ rows, selected, onSelectedChange, categories, canHide, hid
         {need === 'warranty' && (
           <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Warranty" className={`${field} md:w-44!`}>
             <option value="" disabled>Choose warranty…</option>
-            {PART_WARRANTY_OPTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+            {warranties.map((w) => <option key={w} value={w}>{w}</option>)}
           </select>
         )}
         {need === 'number' && <input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="numeric" placeholder="Pieces, e.g. 2" aria-label="Low-stock alert at" className={`${field} md:w-36!`} />}

@@ -70,6 +70,7 @@ const DiagnosisFindingsPage = page(() => import('@/features/settings/DiagnosisFi
 const JobListColumnsPage = page(() => import('@/features/settings/JobListColumnsPage'), 'JobListColumnsPage');
 const BranchesPage = page(() => import('@/features/masters/BranchesPage'), 'BranchesPage');
 const CitiesPage = page(() => import('@/features/masters/CitiesPage'), 'CitiesPage');
+const ServiceMastersPage = page(() => import('@/features/masters/ServiceMastersPage'), 'ServiceMastersPage');
 const StatesPage = page(() => import('@/features/masters/StatesPage'), 'StatesPage');
 const StaffPage = page(() => import('@/features/staff/StaffPage'), 'StaffPage');
 const MyRemindersPage = page(() => import('@/features/reminders/MyRemindersPage'), 'MyRemindersPage');
@@ -172,6 +173,7 @@ export const router = createBrowserRouter([
             path: 'masters',
             element: <RequireAuth roles={[ROLES.SUPER_ADMIN]} />,
             children: [
+              { path: 'service', element: <ServiceMastersPage /> },
               { path: 'states', element: <StatesPage /> },
               { path: 'cities', element: <CitiesPage /> },
               { path: 'branches', element: <BranchesPage /> },

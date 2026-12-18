@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  EXPENSE_CATEGORIES,
   EXPENSE_VOID_ROLES,
   PAYMENT_MODE_LABELS,
   PAYMENT_MODES,
@@ -23,6 +22,7 @@ import { FilterBar } from '@/components/ui/Filters';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useServiceList } from '@/features/masters/useServiceList';
 import { useAuth } from '@/features/auth/auth-context';
 import { StatCard } from '@/features/dashboard/StatCard';
 import { api, ApiError } from '@/lib/api-client';
@@ -362,6 +362,7 @@ function ExpenseForm({ branchId, onDone }: { branchId: string; onDone: () => voi
   const [form, setForm] = useState({ category: '', description: '', amount: '', expenseDate: todayIso() });
   const [pay, setPay] = useState(() => singleMode<PaymentMode>('CASH'));
   const [custom, setCustom] = useState(false);
+  const categories = useServiceList('EXPENSE');
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const save = useMutation({
@@ -384,7 +385,7 @@ function ExpenseForm({ branchId, onDone }: { branchId: string; onDone: () => voi
       <Field label="Category" required error={errors.category}>
         <select value={custom ? CUSTOM : form.category} onChange={(e) => { const isCustom = e.target.value === CUSTOM; setCustom(isCustom); setForm((f) => ({ ...f, category: isCustom ? '' : e.target.value })); }} className={inputClass}>
           <option value="">Select category</option>
-          {EXPENSE_CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
           <option value={CUSTOM}>Custom category…</option>

@@ -4,11 +4,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { PART_WARRANTY_OPTIONS, partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
+import { partCreateSchema, type PartCategoryLink, type BrandDto, type ModelDto, type PartCreateData, type PartCreateInput, type PartCategoryDto, type PartDto } from '@msm/shared';
 import { Combobox } from '@/components/ui/Combobox';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { SuggestInput } from '@/components/ui/SuggestInput';
+import { useServiceList } from '@/features/masters/useServiceList';
 import { api } from '@/lib/api-client';
 import { toQueryString, useOptions, useSave } from '@/lib/crud';
 import { handleFormError } from '@/lib/form-errors';
@@ -28,6 +29,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
   onDone: () => void;
 }) {
   const save = useSave<PartCreateData>('parts');
+  const warranties = useServiceList('PART_WARRANTY', part?.warranty);
   const { items: brands } = useOptions<BrandDto>('brands', scope);
   const { register, handleSubmit, watch, setValue, getValues, setError, reset, setFocus, formState: { errors } } = useForm<PartCreateInput, unknown, PartCreateData>({
     resolver: zodResolver(partCreateSchema),
@@ -151,7 +153,7 @@ export function PartForm({ part, branchId: scopeBranch, scope, defaults, stockBr
       <Field label="Warranty" error={errors.warranty?.message}>
         <select {...register('warranty')} className={inputClass}>
           <option value="">Not set</option>
-          {PART_WARRANTY_OPTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+          {warranties.map((w) => <option key={w} value={w}>{w}</option>)}
         </select>
       </Field>
       <Field label="Purchase Rate (₹)" error={errors.costPrice?.message} hint="Actual purchase cost">

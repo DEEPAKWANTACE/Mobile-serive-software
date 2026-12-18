@@ -46,8 +46,7 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 export const JOB_STATUS_FILTER_OPTIONS: readonly JobStatus[] = JOB_STATUSES.filter((s) => s !== 'RECEIVED');
 
 /** Warranty the CCO can attach to each billed item. */
-export const LINE_WARRANTY_OPTIONS = ['No warranty', '7 days', '15 days', '30 days', '3 months', '6 months'] as const;
-export type LineWarranty = (typeof LINE_WARRANTY_OPTIONS)[number];
+const lineWarranty = z.string().trim().max(60).nullish();
 
 /** The person or team whose action is needed before the job can move forward. */
 export const JOB_PENDING_WITH: Record<JobStatus, string> = {
@@ -609,7 +608,7 @@ export const costLineSchema = z
   .object({
     description: optionalText(200),
     partId: z.uuid().nullish(),
-    warranty: z.enum(LINE_WARRANTY_OPTIONS).nullish(),
+    warranty: lineWarranty,
     amount: moneyAmount,
   })
   .refine((l) => l.partId || l.description, { message: 'Describe the item', path: ['description'] });
@@ -625,7 +624,7 @@ export type JobLinesData = z.output<typeof jobLinesSchema>;
 /** Engineer / CCO uses a part from branch stock on the job (stock goes down immediately). */
 export const stockPartAddSchema = z.object({
   partId: z.uuid('Select a part'),
-  warranty: z.enum(LINE_WARRANTY_OPTIONS).nullish(),
+  warranty: lineWarranty,
 });
 export type StockPartAddData = z.output<typeof stockPartAddSchema>;
 export type DiagnosisInput = z.input<typeof diagnosisSchema>;

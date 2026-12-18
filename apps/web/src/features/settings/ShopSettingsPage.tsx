@@ -203,11 +203,11 @@ function BranchOptionsCard() {
   </Card>;
 }
 
-function AccessoryOptionsCard() {
+export function AccessoryOptionsCard() {
   return <BranchListCard resource="accessories" title="Accessories received list" noun="Accessory option" />;
 }
 
-function RejectionReasonsCard() {
+export function RejectionReasonsCard() {
   return <BranchListCard resource="rejection-reasons" title="Customer rejection reasons" noun="Reason" hint="Shown as a list when the customer rejects an estimate" />;
 }
 

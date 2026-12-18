@@ -41,6 +41,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/settings/job-list-columns': Columns3,
   '/settings/manager-permissions': ShieldCheck,
   '/settings/job-defaults': SlidersHorizontal,
+  '/masters/service': ListChecks,
   '/masters/branches': Building,
   '/masters/cities': MapPinned,
   '/masters/states': MapIcon,
@@ -136,6 +137,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Administration',
     items: [
+      { label: 'Service Masters', to: '/masters/service', roles: [ROLES.SUPER_ADMIN] },
       { label: 'Shop Settings', to: '/settings/shop', roles: [ROLES.SUPER_ADMIN] },
       { label: 'Diagnosis Findings', to: '/settings/diagnosis-findings', roles: [ROLES.SUPER_ADMIN] },
       { label: 'Job List Columns', to: '/settings/job-list-columns', roles: [ROLES.SUPER_ADMIN] },

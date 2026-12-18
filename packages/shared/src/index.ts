@@ -17,3 +17,4 @@ export * from './schemas/reminders.js';
 export * from './schemas/manager.js';
 export * from './schemas/sales.js';
 export * from './schemas/sales-access.js';
+export * from './schemas/service-lists.js';

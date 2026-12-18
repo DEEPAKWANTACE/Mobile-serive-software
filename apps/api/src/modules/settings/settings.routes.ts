@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { accessoryOptionSchema, accessoryOptionsQuerySchema, accessoryOptionUpdateSchema, rejectionReasonSchema, rejectionReasonsQuerySchema, rejectionReasonUpdateSchema, branchOptionsSchema, branchWarrantySchema, diagnosisFindingSchema, diagnosisFindingSubcategorySchema, diagnosisFindingSubcategoryUpdateSchema, diagnosisFindingTypeSchema, diagnosisFindingTypeUpdateSchema, diagnosisFindingUpdateSchema, idParamSchema, jobListColumnsSchema, jobListModeSchema, PHOTO_MAX_BYTES, ROLES, shopSettingsSchema } from '@msm/shared';
+import { serviceListItemSchema, serviceListItemUpdateSchema, accessoryOptionSchema, accessoryOptionsQuerySchema, accessoryOptionUpdateSchema, rejectionReasonSchema, rejectionReasonsQuerySchema, rejectionReasonUpdateSchema, branchOptionsSchema, branchWarrantySchema, diagnosisFindingSchema, diagnosisFindingSubcategorySchema, diagnosisFindingSubcategoryUpdateSchema, diagnosisFindingTypeSchema, diagnosisFindingTypeUpdateSchema, diagnosisFindingUpdateSchema, idParamSchema, jobListColumnsSchema, jobListModeSchema, PHOTO_MAX_BYTES, ROLES, shopSettingsSchema } from '@msm/shared';
 import { actorOf } from '../../lib/request-context.ts';
 import { authorize } from '../../middleware/authorize.ts';
 import { validate } from '../../middleware/validate.ts';
+import * as lists from './lists.service.ts';
 import * as service from './settings.service.ts';
 
 export const settingsRoutes = Router();
@@ -38,6 +39,22 @@ settingsRoutes.get('/branch-options', async (req, res) => {
 });
 settingsRoutes.put('/branch-options', authorize(ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER), validate({ body: branchOptionsSchema }), async (req, res) => {
   res.json(await service.updateBranchOptions(req.body, actorOf(req)));
+});
+
+// Service Masters: lists without a page of their own. Everyone reads them, the Super Admin edits them.
+settingsRoutes.get('/lists', async (_req, res) => {
+  res.json(await lists.listItems());
+});
+settingsRoutes.post('/lists', authorize(ROLES.SUPER_ADMIN), validate({ body: serviceListItemSchema }), async (req, res) => {
+  res.status(201).json(await lists.createItem(req.body, actorOf(req)));
+});
+settingsRoutes.patch('/lists/:id', authorize(ROLES.SUPER_ADMIN), validate({ params: idParamSchema, body: serviceListItemUpdateSchema }), async (req, res) => {
+  await lists.updateItem(req.params.id as string, req.body, actorOf(req));
+  res.status(204).end();
+});
+settingsRoutes.delete('/lists/:id', authorize(ROLES.SUPER_ADMIN), validate({ params: idParamSchema }), async (req, res) => {
+  await lists.deleteItem(req.params.id as string, actorOf(req));
+  res.status(204).end();
 });
 
 settingsRoutes.get('/accessories', validate({ query: accessoryOptionsQuerySchema }), async (req, res) => {

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LINE_WARRANTY_OPTIONS, roundMoney, type CostLineInput, type JobDto, type LineWarranty } from '@msm/shared';
+import { byDuration, roundMoney, type CostLineInput, type JobDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { inputClass } from '@/components/ui/Field';
+import { useServiceList } from '@/features/masters/useServiceList';
 import { PartStockPicker } from '@/features/inventory/PartStockPicker';
 import { api, ApiError } from '@/lib/api-client';
 import { formatCurrency } from '@/lib/format';
@@ -14,12 +15,11 @@ export type CostRow = {
   partId: string | null;
   partCode: string | null;
   partName: string | null;
-  warranty: LineWarranty | '';
+  warranty: string;
   amount: string;
 };
 
-const asWarranty = (value: string | null | undefined): LineWarranty | '' =>
-  (LINE_WARRANTY_OPTIONS as readonly string[]).includes(value ?? '') ? (value as LineWarranty) : '';
+
 
 /** Rows for the editor from the job's current estimate lines. */
 export function rowsFromJob(job: JobDto): CostRow[] {
@@ -29,7 +29,7 @@ export function rowsFromJob(job: JobDto): CostRow[] {
     partId: l.part?.id ?? null,
     partCode: l.part?.code ?? null,
     partName: l.part?.name ?? null,
-    warranty: asWarranty(l.warranty),
+    warranty: l.warranty ?? '',
     amount: String(l.amount),
   }));
 }
@@ -60,7 +60,9 @@ export function CostLinesEditor({ branchId, rows, onChange, defaultWarranty }: {
 }) {
   const [picking, setPicking] = useState(false);
   const set = (key: string, patch: Partial<CostRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const warranty = asWarranty(defaultWarranty);
+  const warranties = useServiceList('REPAIR_WARRANTY');
+  // The job's warranty is free text: it is only a default here when it is one of the choices.
+  const warranty = warranties.find((w) => w === defaultWarranty) ?? '';
 
   return (
     <div className="space-y-2">
@@ -100,12 +102,12 @@ export function CostLinesEditor({ branchId, rows, onChange, defaultWarranty }: {
             </button>
             <select
               value={r.warranty}
-              onChange={(e) => set(r.key, { warranty: e.target.value as LineWarranty | '' })}
+              onChange={(e) => set(r.key, { warranty: e.target.value })}
               aria-label="Warranty"
               className={`${inputClass} sm:col-start-2 sm:row-start-1`}
             >
               <option value="">Warranty —</option>
-              {LINE_WARRANTY_OPTIONS.map((w) => <option key={w} value={w}>{w}</option>)}
+              {(r.warranty && !warranties.includes(r.warranty) ? [...warranties, r.warranty].sort(byDuration) : warranties).map((w) => <option key={w} value={w}>{w}</option>)}
             </select>
             <input
               value={r.amount}

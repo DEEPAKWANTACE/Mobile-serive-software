@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, Outlet } from 'react-router';
-import { ROLES, SALES_ROLES, type SalesOptionDto, type SalesOptionType, type SalesPermission } from '@msm/shared';
+import { byDuration, ROLES, SALES_ROLES, type SalesOptionDto, type SalesOptionType, type SalesPermission } from '@msm/shared';
 import { salesNavFor } from '@/components/layout/navigation';
 import { useAuth } from '@/features/auth/auth-context';
 import { api } from '@/lib/api-client';
@@ -45,5 +45,6 @@ export function useSalesOptions() {
   return (type: SalesOptionType, parent?: string) =>
     (data ?? [])
       .filter((o) => o.type === type && o.isActive && (!parent || o.parent.toLowerCase() === parent.trim().toLowerCase()))
+      .sort((a, b) => (type === 'WARRANTY' ? byDuration(a.name, b.name) : 0))
       .map((o) => ({ value: o.name, ...(type === 'MODEL' && !parent && { hint: o.parent }) }));
 }

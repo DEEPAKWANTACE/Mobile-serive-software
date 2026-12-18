@@ -49,8 +49,6 @@ const categoryLinkSchema = z.object({
 });
 
 /** Warranty a spare part comes with, shown next to its name. */
-export const PART_WARRANTY_OPTIONS = ['No warranty', '7 days', '15 days', '30 days', '3 months', '6 months', '1 year'] as const;
-export type PartWarranty = (typeof PART_WARRANTY_OPTIONS)[number];
 
 const partBaseSchema = z.object({
   branchId: z.uuid().nullish(),
@@ -69,7 +67,7 @@ const partBaseSchema = z.object({
   branchSalePrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   costPrice: z.preprocess((v) => (v === '' ? null : v), priceAmount.nullable()).optional(),
   reorderLevel: z.coerce.number().int().min(0).max(100_000).default(1),
-  warranty: z.preprocess((v) => (v === '' ? null : v), z.enum(PART_WARRANTY_OPTIONS).nullish()).optional(),
+  warranty: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(60).nullish()).optional(),
 });
 
 /** Code left blank → the server gives the lowest free number (1, 2, 3 …). Colour is optional. */

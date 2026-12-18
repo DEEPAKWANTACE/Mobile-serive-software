@@ -7,33 +7,12 @@ export const ACCOUNTS_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_
 /** Roles that may void an expense. */
 export const EXPENSE_VOID_ROLES: readonly Role[] = [ROLES.SUPER_ADMIN, ROLES.BRANCH_MANAGER, ROLES.ACCOUNTS];
 
-export const EXPENSE_CATEGORIES = [
-  'Tea / snacks',
-  'Travel / conveyance',
-  'Courier',
-  'Stationery',
-  'Electricity',
-  'Rent',
-  'Salary / advance',
-  'Spare purchase (cash)',
-  'Repairs & maintenance',
-  'Tea',
-  'Snacks',
-  'Breakfast',
-  'Drinking water',
-  'Office maintenance',
-  'Transportation',
-  'Staff expenses',
-  'Miscellaneous',
-  'Other',
-] as const;
-
 /** Business date, YYYY-MM-DD. */
 export const businessDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
 export const expenseCreateSchema = z.object({
   branchId: z.uuid().nullish(), // required for Super Admin
-  /** One of EXPENSE_CATEGORIES, or a custom category typed by the manager. */
+  /** From the expense list in Service Masters, or a custom category typed by the manager. */
   category: z.string().trim().min(2, 'Select a category').max(60),
   description: z.string().trim().min(2, 'Describe the expense').max(200),
   amount: z.coerce.number('Enter amount').min(0.01, 'Enter amount').max(10_000_000).multipleOf(0.01, 'Max 2 decimal places'),

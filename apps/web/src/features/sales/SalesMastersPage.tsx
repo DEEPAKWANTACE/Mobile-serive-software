@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
-import { SALES_OPTION_TYPES, type SalesOptionDto, type SalesOptionType } from '@msm/shared';
+import { byDuration, SALES_OPTION_TYPES, type SalesOptionDto, type SalesOptionType } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -45,6 +45,7 @@ function OptionList({ type }: { type: SalesOptionType }) {
   const remove = useSalesSave(() => api.delete(`/sales/options/${deleting!.id}`), { success: 'Deleted', onDone: () => setDeleting(null) });
   const brands = (data ?? []).filter((o) => o.type === 'BRAND').map((o) => o.name);
   const rows = (data ?? []).filter((o) => o.type === type && (!brand || o.parent === brand) && o.name.toLowerCase().includes(search.trim().toLowerCase()));
+  if (type === 'WARRANTY') rows.sort((a, b) => byDuration(a.name, b.name));
   const counts = data?.some((o) => o.type === type && o.used !== null);
 
   const columns: Column<SalesOptionDto>[] = [

@@ -2237,6 +2237,18 @@ model SalesSettings {
   @@map("sales_settings")
 }
 
+/// One choice in a Service dropdown that has no table of its own (Service Masters). Records keep the text, not a link.
+model ServiceListItem {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  /// EXPENSE, REPAIR_WARRANTY, PART_WARRANTY
+  type     String
+  name     String
+  isActive Boolean @default(true) @map("is_active")
+
+  @@unique([type, name])
+  @@map("service_list_items")
+}
+
 /// One choice in a Sales dropdown (Sales Masters). Records keep the text, not a link.
 model SalesOption {
   id       String  @id @default(uuid(7)) @db.Uuid
