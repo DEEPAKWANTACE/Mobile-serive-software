@@ -96,7 +96,8 @@ export function SuggestInput({ value, onChange, options, placeholder, ...rest }:
               role="option"
               aria-selected={o.value === value}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(o)}
+              // Inside a <label> the click would go on to the text box and open the list again.
+              onClick={(e) => (e.preventDefault(), pick(o))}
               onMouseEnter={() => setActive(i)}
               className={`flex cursor-pointer justify-between gap-2 px-3 py-1.5 ${i === active ? 'bg-brand-50 text-brand-700' : ''}`}
             >

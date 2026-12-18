@@ -1,10 +1,11 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { LogOut, Menu, Plus, Search, Smartphone, X } from 'lucide-react';
-import { ROLE_LABELS, ROLES, SALES_BILLING_ROLES } from '@msm/shared';
+import { ROLE_LABELS, ROLES } from '@msm/shared';
 import { useAuth } from '@/features/auth/auth-context';
 import { useShopSettings } from '@/features/settings/useShopSettings';
 import { FindJobModal } from '@/features/jobs/FindJobModal';
+import { useSalesAccess } from '@/features/sales/access';
 import { departmentOf } from './navigation';
 import { SidebarPanels } from './SidebarPanels';
 import { ReminderCenter } from '@/features/reminders/ReminderCenter';
@@ -14,6 +15,7 @@ import { useNewOrderAlert } from '@/features/purchase/useNewOrderAlert';
 export function AppLayout() {
   const { user, logout } = useAuth();
   const { data: shop } = useShopSettings();
+  const { can } = useSalesAccess();
   const newOrders = useNewOrderAlert();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -78,7 +80,7 @@ export function AppLayout() {
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            {inSales && SALES_BILLING_ROLES.includes(user.role) && location.pathname !== '/sales/billing' && (
+            {inSales && can.has('billing') && location.pathname !== '/sales/billing' && (
               <Link
                 to="/sales/billing"
                 className="inline-flex items-center gap-1.5 rounded-md bg-brand-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-brand-700 sm:text-sm"

@@ -1,14 +1,14 @@
 import {
+  ROLES,
   roundMoney,
   SALES_CATEGORY_LABELS,
   SALES_PAY_MODE_LABELS,
   SALES_PAY_MODES,
-  SALES_PROFIT_ROLES,
   SALES_REPORTS,
-  SALES_SETTINGS_ROLES,
   salesReportsFor,
   type Paginated,
   type SalesAuditRow,
+  type SalesBranchOverview,
   type SalesDashboardDto,
   type SalesPayMode,
   type SalesReportColumn,
@@ -20,8 +20,7 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import { businessRange, businessToday, optionalBusinessRange } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { assertRole, pieceCost, seesCost, sum, viewBranch } from './core.ts';
+import { assertCan, pieceCost, seesCost, sum, viewBranch, type Actor } from './core.ts';
 import { salesSettings } from './settings.service.ts';
 
 type Row = Record<string, string | number | null>;
@@ -296,7 +295,7 @@ async function build(key: SalesReportKey, q: SalesReportQuery, branchId: string 
 export async function report(key: string, q: SalesReportQuery, actor: Actor): Promise<SalesReportDto> {
   if (!(key in SALES_REPORTS)) throw HttpError.notFound('Report not found');
   const k = key as SalesReportKey;
-  if (!salesReportsFor(actor.role).includes(k)) throw HttpError.forbidden('Your role does not have access to this report');
+  if (!salesReportsFor(actor.can).includes(k)) throw HttpError.forbidden('Your role does not have access to this report');
   if (q.from > q.to) throw HttpError.badRequest('From date is after To date');
   const { columns, rows, note, noTotal = [] } = await build(k, q, viewBranch(actor, q.branchId), actor);
   const summed = columns.filter((c) => (c.type === 'money' || c.type === 'number') && !noTotal.includes(c.key));
@@ -323,15 +322,16 @@ export async function dashboard(actor: Actor, requested?: string): Promise<Sales
     prisma.salesTransfer.count({ where: { status: 'SENT', ...(branchId && { toBranchId: branchId }) } }),
     salesSettings(),
   ]);
+  const money = actor.can.has('salesFigures');
   const day = month.filter((e) => businessToday(e.at) === today);
   const bills = (list: Entry[]) => new Set(list.filter((e) => e.sold).map((e) => e.invoice.id)).size;
   const held = new Map(stocks.map((s) => [s.productId, s._sum.quantity ?? 0]));
   const phoneCost = new Map(phones.map((p) => [p.productId, n(p._sum.cost)]));
   const collected = Object.fromEntries(SALES_PAY_MODES.map((m) => [m, sum(payments.filter((p) => p.mode === m).map((p) => (p.kind === 'REFUND' ? -1 : 1) * n(p._sum.amount)))])) as Record<SalesPayMode, number>;
   return {
-    today: { bills: bills(day), sales: sum(day.map((e) => e.sales)), returns: sum(day.map((e) => e.returns)), collected },
-    month: { bills: bills(month), sales: sum(month.map((e) => e.sales - e.returns)), profit: SALES_PROFIT_ROLES.includes(actor.role) ? sum(month.map((e) => e.taxable - e.cost)) : null },
-    due: { bills: due._count._all, amount: n(due._sum.due) },
+    today: money ? { bills: bills(day), sales: sum(day.map((e) => e.sales)), returns: sum(day.map((e) => e.returns)), collected } : null,
+    month: money ? { bills: bills(month), sales: sum(month.map((e) => e.sales - e.returns)), profit: actor.can.has('profit') ? sum(month.map((e) => e.taxable - e.cost)) : null } : null,
+    due: money ? { bills: due._count._all, amount: n(due._sum.due) } : null,
     stock: {
       pieces: [...held.values()].reduce((a, b) => a + b, 0),
       // Products this branch has handled and is about to run out of.
@@ -343,13 +343,41 @@ export async function dashboard(actor: Actor, requested?: string): Promise<Sales
   };
 }
 
+// ─── Branch overview ────────────────────────────────────────────────────────
+
+/** Every branch that bills customers, with whether it can start (GSTIN entered). Super Admin only. */
+export async function branchOverview(actor: Actor): Promise<SalesBranchOverview[]> {
+  if (actor.role !== ROLES.SUPER_ADMIN) throw HttpError.forbidden('Only the Super Admin can see all branches');
+  const today = businessToday();
+  const [branches, settings, month, due, last, stock, incoming] = await Promise.all([
+    prisma.branch.findMany({
+      where: { isActive: true, type: { not: 'CENTRAL_STORE' } },
+      select: { id: true, code: true, name: true, users: { where: { isActive: true, role: { in: [ROLES.BRANCH_MANAGER, ROLES.CCO] } }, select: { name: true }, orderBy: { name: 'asc' } } },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.salesBranchSettings.findMany({ select: { branchId: true, gstin: true } }),
+    prisma.salesInvoice.groupBy({ by: ['branchId'], where: { status: 'ACTIVE', createdAt: businessRange(`${today.slice(0, 8)}01`, today) }, _sum: { total: true }, _count: { _all: true } }),
+    prisma.salesInvoice.groupBy({ by: ['branchId'], where: { status: 'ACTIVE' }, _sum: { due: true } }),
+    prisma.salesInvoice.groupBy({ by: ['branchId'], _max: { createdAt: true } }),
+    prisma.salesStock.groupBy({ by: ['branchId'], _sum: { quantity: true } }),
+    prisma.salesTransfer.groupBy({ by: ['toBranchId'], where: { status: 'SENT' }, _count: { _all: true } }),
+  ]);
+  return branches.map(({ users, ...b }) => {
+    const of = <T extends { branchId: string }>(rows: T[]) => rows.find((r) => r.branchId === b.id);
+    return {
+      ...b, gstin: of(settings)?.gstin ?? null, staff: users.map((u) => u.name), monthBills: of(month)?._count._all ?? 0, monthSales: n(of(month)?._sum.total), due: n(of(due)?._sum.due),
+      pieces: of(stock)?._sum.quantity ?? 0, incoming: incoming.find((t) => t.toBranchId === b.id)?._count._all ?? 0, lastBillAt: of(last)?._max.createdAt?.toISOString() ?? null,
+    };
+  });
+}
+
 // ─── Audit history ──────────────────────────────────────────────────────────
 
 const describe = (v: unknown): string =>
   Array.isArray(v) ? v.map(describe).join(', ') : v && typeof v === 'object' ? Object.entries(v).filter(([, x]) => x !== null && x !== '').map(([k, x]) => `${k}: ${describe(x)}`).join(' · ') : String(v);
 
 export async function auditHistory(q: { search?: string; from?: string; to?: string; branchId?: string; page: number; pageSize: number }, actor: Actor): Promise<Paginated<SalesAuditRow>> {
-  assertRole(actor, SALES_SETTINGS_ROLES);
+  assertCan(actor, 'history');
   const branchId = viewBranch(actor, q.branchId);
   const where: Prisma.AuditLogWhereInput = {
     entityType: { startsWith: 'sales_' },

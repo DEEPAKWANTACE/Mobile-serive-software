@@ -1,8 +1,8 @@
-import { ROLES, SALES_BILLING_ROLES, SALES_MONEY_ROLES, SALES_ROLES, SALES_SETTINGS_ROLES, SALES_STOCK_ROLES, type Role } from '@msm/shared';
+import { ROLES, type Role, type SalesPermission } from '@msm/shared';
 import {
   ArrowLeftRight, BadgeIndianRupee, BarChart3, BellRing, BookOpen, Boxes, Building, Building2, Circle, ClipboardList, Columns3, FilePlus2,
   FolderTree, Inbox, Lightbulb, Map as MapIcon, MapPin, MapPinned, NotebookPen, PhoneCall, PieChart, ReceiptText, ScrollText, Shapes,
-  Handshake, History, PackagePlus, ReceiptIndianRupee, RotateCcw, Settings, ShieldCheck, ShoppingCart, SlidersHorizontal, Smartphone, Stethoscope, Store, Tag, TriangleAlert, Truck, Undo2, Users,
+  Handshake, History, ListChecks, PackagePlus, ReceiptIndianRupee, RotateCcw, Settings, ShieldCheck, ShoppingCart, SlidersHorizontal, Smartphone, Stethoscope, Store, Tag, TriangleAlert, Truck, Undo2, Users,
   Wallet, LayoutDashboard, ChartNoAxesColumn, type LucideIcon,
 } from 'lucide-react';
 
@@ -57,6 +57,9 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/sales/reports': PieChart,
   '/sales/settings': Settings,
   '/sales/history': History,
+  '/sales/access': ShieldCheck,
+  '/sales/branches': Building,
+  '/sales/masters': ListChecks,
 };
 export const navIcon = (to: string): LucideIcon => NAV_ICONS[to] ?? Circle;
 
@@ -156,34 +159,39 @@ export const navForRole = (role: Role) => (role === ROLES.SALES_OPERATOR ? [] : 
 export type Department = 'service' | 'sales';
 export const departmentOf = (pathname: string): Department => (pathname === '/sales' || pathname.startsWith('/sales/') ? 'sales' : 'service');
 
-const SALES_NAV_SECTIONS: NavSection[] = [
-  { items: [{ label: 'Sales Dashboard', to: '/sales' }] },
+/** `need` = the permission from Sales Role Settings; without one the page is for the Super Admin only. */
+type SalesNavItem = NavItem & { need?: SalesPermission };
+const SALES_NAV_SECTIONS: { title?: string; items: SalesNavItem[] }[] = [
+  { items: [{ label: 'Sales Dashboard', to: '/sales', need: 'dashboard' }] },
   {
     title: 'Counter',
     items: [
-      { label: 'Sales Billing', to: '/sales/billing', roles: [...SALES_BILLING_ROLES] },
-      { label: 'Sales Invoices', to: '/sales/invoices', roles: [...SALES_MONEY_ROLES] },
-      { label: 'Returns & Credit', to: '/sales/returns', roles: [...SALES_MONEY_ROLES] },
-      { label: 'Sales Cash Book', to: '/sales/cash', roles: [...SALES_MONEY_ROLES] },
+      { label: 'Sales Billing', to: '/sales/billing', need: 'billing' },
+      { label: 'Sales Invoices', to: '/sales/invoices', need: 'invoices' },
+      { label: 'Returns & Credit', to: '/sales/returns', need: 'returns' },
+      { label: 'Sales Cash Book', to: '/sales/cash', need: 'cash' },
     ],
   },
   {
     title: 'Sales Stock',
     items: [
-      { label: 'Products & Stock', to: '/sales/stock' },
-      { label: 'Sales Purchase Entry', to: '/sales/purchases', roles: [...SALES_STOCK_ROLES] },
-      { label: 'Suppliers', to: '/sales/suppliers', roles: [...SALES_STOCK_ROLES] },
-      { label: 'Send / Receive Stock', to: '/sales/transfers' },
-      { label: 'Sales Stock Ledger', to: '/sales/ledger' },
+      { label: 'Products & Stock', to: '/sales/stock', need: 'stock' },
+      { label: 'Sales Purchase Entry', to: '/sales/purchases', need: 'purchases' },
+      { label: 'Suppliers', to: '/sales/suppliers', need: 'suppliers' },
+      { label: 'Send / Receive Stock', to: '/sales/transfers', need: 'transfers' },
+      { label: 'Sales Stock Ledger', to: '/sales/ledger', need: 'ledger' },
     ],
   },
+  { title: 'Reports', items: [{ label: 'Sales Reports', to: '/sales/reports', need: 'reports' }, { label: 'Change History', to: '/sales/history', need: 'history' }] },
   {
-    title: 'Reports & Settings',
+    title: 'Administration',
     items: [
-      { label: 'Sales Reports', to: '/sales/reports' },
-      { label: 'Sales Settings', to: '/sales/settings', roles: [...SALES_SETTINGS_ROLES] },
-      { label: 'Change History', to: '/sales/history', roles: [...SALES_SETTINGS_ROLES] },
+      { label: 'Branch Overview', to: '/sales/branches' },
+      { label: 'Sales Settings', to: '/sales/settings', need: 'settings' },
+      { label: 'Sales Role Settings', to: '/sales/access' },
+      { label: 'Sales Masters', to: '/sales/masters', need: 'masters' },
     ],
   },
 ];
-export const salesNavForRole = (role: Role) => (SALES_ROLES.includes(role) ? visibleTo(SALES_NAV_SECTIONS, role) : []);
+export const salesNavFor = (can: ReadonlySet<SalesPermission>, isSuperAdmin: boolean): NavSection[] =>
+  SALES_NAV_SECTIONS.map((s) => ({ ...s, items: s.items.filter((i) => (i.need ? can.has(i.need) : isSuperAdmin)) })).filter((s) => s.items.length > 0);

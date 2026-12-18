@@ -16,3 +16,4 @@ export * from './schemas/settings.js';
 export * from './schemas/reminders.js';
 export * from './schemas/manager.js';
 export * from './schemas/sales.js';
+export * from './schemas/sales-access.js';

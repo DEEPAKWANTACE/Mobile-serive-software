@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Lock, Plus, Trash2 } from 'lucide-react';
-import { ROLES, roundMoney, SALES_EXPENSE_CATEGORIES, SALES_MONEY_MODES, SALES_PAY_MODE_LABELS, SALES_PAY_MODES, type SalesCashBookDto } from '@msm/shared';
+import { roundMoney, SALES_MONEY_MODES, SALES_PAY_MODE_LABELS, SALES_PAY_MODES, type SalesCashBookDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -13,10 +13,10 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { singleMode, SplitPayment, splitToPayments } from '@/components/ui/SplitPayment';
 import { SuggestInput } from '@/components/ui/SuggestInput';
-import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDate, formatDateTime, todayIso } from '@/lib/format';
+import { useSalesAccess, useSalesOptions } from './access';
 import { Badge, DateRange, moneyModes, ReasonForm, useSales, useSalesSave } from './common';
 
 type Entry = SalesCashBookDto['entries'][number];
@@ -24,13 +24,13 @@ const KIND = { RECEIPT: ['Received', 'green'], REFUND: ['Refund', 'amber'], EXPE
 
 /** Money of the Sales department only: receipts, refunds, expenses and the daily cash count. */
 export function SalesCashPage() {
-  const { user } = useAuth();
+  const { can } = useSalesAccess();
   const { branchId, picker } = useStoreBranch();
   const [range, setRange] = useState({ from: todayIso(), to: todayIso() });
   const { data, isLoading } = useSales<SalesCashBookDto>('cash-book', { ...range, branchId });
   const [open, setOpen] = useState<'expense' | 'close' | Entry | null>(null);
   const close = () => setOpen(null);
-  const canVoid = user?.role === ROLES.SUPER_ADMIN || user?.role === ROLES.BRANCH_MANAGER || user?.role === ROLES.ACCOUNTS;
+  const canVoid = can.has('removeExpense');
   const remove = useSalesSave((reason: string) => api.post(`/sales/expenses/${(open as Entry).id}/void`, { reason }), { success: 'Expense removed', onDone: close, fields: ['reason'] });
 
   const columns: Column<Entry>[] = [
@@ -48,7 +48,7 @@ export function SalesCashPage() {
       <PageHeader
         title="Sales Cash Book"
         description="Separate from the Service day book"
-        actions={<div className="flex flex-wrap gap-2">{picker}{data?.canClose && <Button variant="secondary" onClick={() => setOpen('close')}><Lock className="size-4" /> {data.closing ? 'Close day again' : 'Close day'}</Button>}{!!branchId && <Button onClick={() => setOpen('expense')}><Plus className="size-4" /> Add expense</Button>}</div>}
+        actions={<div className="flex flex-wrap gap-2">{picker}{data?.canClose && <Button variant="secondary" onClick={() => setOpen('close')}><Lock className="size-4" /> {data.closing ? 'Close day again' : 'Close day'}</Button>}{!!branchId && can.has('addExpense') && <Button onClick={() => setOpen('expense')}><Plus className="size-4" /> Add expense</Button>}</div>}
       />
       <div className="mb-4"><DateRange {...range} onChange={(from, to) => from && to && setRange({ from, to })} /></div>
       {isLoading && <p className="p-6 text-center text-sm text-slate-500">Loading…</p>}
@@ -108,11 +108,12 @@ const Row = ({ label, value }: { label: string; value: number }) => <div classNa
 function ExpenseForm({ branchId, date, onDone }: { branchId: string; date: string; onDone: () => void }) {
   const [v, setV] = useState({ category: '', description: '', amount: '', expenseDate: date });
   const [rows, setRows] = useState(() => singleMode<(typeof SALES_MONEY_MODES)[number]>('CASH'));
+  const options = useSalesOptions();
   const total = Number(v.amount) || 0;
   const { save, saving, errors } = useSalesSave(() => api.post('/sales/expenses', { branchId, category: v.category, description: v.description, expenseDate: v.expenseDate, payments: splitToPayments(rows, total) }), { success: 'Expense added', onDone, fields: ['category', 'description', 'expenseDate', 'payments'] });
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="space-y-4">
-      <Field label="Category" required error={errors.category}><SuggestInput value={v.category} onChange={(category) => setV({ ...v, category })} options={SALES_EXPENSE_CATEGORIES.map((value) => ({ value }))} placeholder="Choose or type" /></Field>
+      <Field label="Category" required error={errors.category}><SuggestInput value={v.category} onChange={(category) => setV({ ...v, category })} options={options('EXPENSE')} placeholder="Choose or type" /></Field>
       <Field label="Description" required error={errors.description}><input value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} maxLength={200} className={inputClass} /></Field>
       <div className="grid grid-cols-2 gap-4">
         <Field label="Amount (₹)" required error={errors.payments}><input value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} inputMode="decimal" className={inputClass} /></Field>

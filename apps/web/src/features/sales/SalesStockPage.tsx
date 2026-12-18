@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { FileSpreadsheet, History, IndianRupee, PackagePlus, Pencil, Plus, Power, SlidersHorizontal } from 'lucide-react';
 import {
-  SALES_ADJUST_ROLES, SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_CONDITION_LABELS, SALES_CONDITIONS, SALES_STOCK_ROLES,
+  SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_CONDITION_LABELS, SALES_CONDITIONS,
   type SalesCategory, type SalesProductDto, type SalesProductPage, type SalesSubcategoryDto, type SalesUnitDto,
 } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
@@ -15,11 +15,13 @@ import { IconAction, IconActions } from '@/components/ui/IconAction';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDate } from '@/lib/format';
+import { useSalesAccess, useSalesOptions } from './access';
 import { Badge, FieldError, isPhone, productInfo, StockCount, Switch, Tabs, useSales, useSalesSave } from './common';
 import { ImportStockForm } from './ImportStockForm';
 import { PhonesInput, readPhones } from './PhonesInput';
@@ -32,9 +34,10 @@ const UNIT_STATUS = { IN_STOCK: ['In stock', 'green'], IN_TRANSIT: ['On the way'
 export function SalesStockPage() {
   const { user } = useAuth();
   const { branchId, picker, isCentral, viewingOther, branchName } = useStoreBranch();
-  const manages = !!user && SALES_STOCK_ROLES.includes(user.role);
+  const { can } = useSalesAccess();
+  const manages = can.has('manageProducts');
   // The Main Store changes its own stock; the Super Admin picks a branch first.
-  const adjusts = !!user && SALES_ADJUST_ROLES.includes(user.role) && !!branchId && !viewingOther;
+  const adjusts = can.has('adjustStock') && !!branchId && !viewingOther;
   const [tab, setTab] = useState<'products' | 'phones' | 'subcategories'>('products');
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
@@ -55,7 +58,7 @@ export function SalesStockPage() {
       />
       <div className="mb-4"><Tabs label="View" value={tab} onChange={setTab} options={[{ value: 'products', label: 'Products' }, { value: 'phones', label: 'Phones by IMEI' }, { value: 'subcategories', label: 'Subcategories' }]} /></div>
       {tab === 'products' && <Products branchId={branchId} place={place} manages={manages} adjusts={adjusts} open={setDialog} />}
-      {tab === 'phones' && <Phones branchId={branchId} canPrice={!!user && SALES_ADJUST_ROLES.includes(user.role)} />}
+      {tab === 'phones' && <Phones branchId={branchId} canPrice={can.has('adjustStock')} />}
       {tab === 'subcategories' && <Subcategories manages={manages} />}
 
       <Modal open={dialog?.kind === 'new' || dialog?.kind === 'edit'} onClose={close} title={dialog?.kind === 'edit' ? `Edit ${dialog.product.name}` : 'Add product'} size="lg">
@@ -132,6 +135,7 @@ function AdjustForm({ product, branchId, opening, onDone }: { product: SalesProd
   const [ticked, setTicked] = useState<string[]>([]);
   const [cost, setCost] = useState(product.cost ? String(product.cost) : '');
   const [reason, setReason] = useState(opening ? 'Opening stock' : '');
+  const options = useSalesOptions();
   const { data: units } = useSales<SalesUnitDto[]>('units', { productId: product.id, branchId, status: 'IN_STOCK' }, { enabled: phone && !add });
   const { phones, problem } = readPhones(phonesText);
   const count = phone ? (add ? phones.length : ticked.length) : Number(quantity) || 0;
@@ -158,7 +162,7 @@ function AdjustForm({ product, branchId, opening, onDone }: { product: SalesProd
         </fieldset>
       )}
       {add && <Field label="Purchase rate per piece (₹, without GST)" required error={errors.unitCost}><input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" className={inputClass} /></Field>}
-      <Field label="Reason" required error={errors.reason}><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className={inputClass} placeholder="e.g. Damaged, count correction" /></Field>
+      <Field label="Reason" required error={errors.reason}><SuggestInput value={reason} onChange={setReason} options={options('STOCK_REASON')} placeholder="Choose or type" /></Field>
       <FormActions onCancel={onDone} loading={saving} submitLabel={count && !problem ? `${add ? 'Add' : 'Remove'} ${count}` : 'Save'} />
     </form>
   );
@@ -205,7 +209,7 @@ function PriceForm({ unit, onDone }: { unit: SalesUnitDto; onDone: () => void })
   );
 }
 
-function Subcategories({ manages }: { manages: boolean }) {
+export function Subcategories({ manages }: { manages: boolean }) {
   const { data, isLoading } = useSales<SalesSubcategoryDto[]>('subcategories');
   const [editing, setEditing] = useState<SalesSubcategoryDto | 'new' | null>(null);
   const columns: Column<SalesSubcategoryDto>[] = [

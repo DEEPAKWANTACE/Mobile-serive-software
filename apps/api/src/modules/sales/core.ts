@@ -1,19 +1,22 @@
-import { ROLES, roundMoney, SALES_COST_ROLES, type Role, type SalesMovementType, type SalesPhoneData } from '@msm/shared';
+import { ROLES, roundMoney, type SalesMovementType, type SalesPermission, type SalesPhoneData } from '@msm/shared';
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { businessToday } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
+import type { Actor as BaseActor } from '../../lib/request-context.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 
 export type Tx = Prisma.TransactionClient;
+/** Someone working in Sales, with what their role may do (Sales Role Settings). */
+export type Actor = BaseActor & { can: ReadonlySet<SalesPermission> };
 
 // ─── Access ─────────────────────────────────────────────────────────────────
 
-export function assertRole(actor: Actor, roles: readonly Role[], message?: string) {
-  if (!roles.includes(actor.role)) throw HttpError.forbidden(message);
+/** At least one of these. */
+export function assertCan(actor: Actor, need: SalesPermission | SalesPermission[], message?: string) {
+  if (![need].flat().some((k) => actor.can.has(k))) throw HttpError.forbidden(message);
 }
-export const seesCost = (actor: Actor) => SALES_COST_ROLES.includes(actor.role);
+export const seesCost = (actor: Actor) => actor.can.has('cost');
 
 export async function centralBranchId() {
   const central = await prisma.branch.findFirst({ where: { type: 'CENTRAL_STORE', isActive: true }, select: { id: true } });

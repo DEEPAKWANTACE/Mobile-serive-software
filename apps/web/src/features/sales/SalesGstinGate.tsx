@@ -29,9 +29,9 @@ export function SalesGstinGate() {
   );
 }
 
-function GstinForm({ initial }: { initial: string }) {
+export function GstinForm({ initial, branchId, onDone }: { initial: string; branchId?: string; onDone?: () => void }) {
   const [gstin, setGstin] = useState(initial);
-  const { save, saving, errors } = useSalesSave(() => api.put('/sales/settings/gstin', { gstin }), { success: 'GSTIN saved', fields: ['gstin'] });
+  const { save, saving, errors } = useSalesSave(() => api.put('/sales/settings/gstin', { gstin, branchId }), { success: 'GSTIN saved', onDone, fields: ['gstin'] });
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="space-y-4">
       <p className="text-sm text-slate-600">Billing, stock and cash stay locked until this is saved. It is printed on GST invoices, so check it against the GST certificate.</p>

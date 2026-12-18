@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { Headphones, Package, Plus, Search, ShoppingCart, Smartphone, Trash2, UserRound, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  GST_STATES, roundMoney, SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_COUNTER_ROLES, salesLineAmounts,
+  GST_STATES, roundMoney, SALES_CATEGORIES, SALES_CATEGORY_LABELS, salesLineAmounts,
   type SalesBillingProduct, type SalesCategory,
 } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
@@ -12,13 +12,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Field, inputClass } from '@/components/ui/Field';
 import { SearchInput } from '@/components/ui/Filters';
 import { IconAction } from '@/components/ui/IconAction';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { ImeiInput } from '@/features/jobs/ImeiInput';
 import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
+import { useSalesAccess, useSalesOptions } from './access';
 import { Badge, FieldError, isPhone, NeedBranch, productInfo, StockCount, Switch, Tabs, useSales, useSalesSave, useSalesSettings } from './common';
 import { ReceiptEditor, receiptProblem, receiptRow, receiptsToBody, receiptTotal, type Credit, type ReceiptRow } from './ReceiptEditor';
 
@@ -32,11 +33,12 @@ const num = (v: string) => Number(v) || 0;
 
 /** Sales Billing: customer, products, GST and payment on one screen. Separate from Service delivery bills. */
 export function SalesBillingPage() {
-  const { user } = useAuth();
+  const { can } = useSalesAccess();
+  const options = useSalesOptions();
   const navigate = useNavigate();
   const { branchId, picker, needsBranch } = useStoreBranch();
   const settings = useSalesSettings(branchId).data?.branch;
-  const isCounter = !!user && SALES_COUNTER_ROLES.includes(user.role);
+  const isCounter = !can.has('overrideLimit');
 
   const [customer, setCustomer] = useState(blankCustomer);
   const [isGst, setIsGst] = useState(false);
@@ -206,7 +208,7 @@ export function SalesBillingPage() {
                           <Small label="Quantity"><input value={i.quantity} disabled={!!i.phone} onChange={(e) => update(i.key, { quantity: e.target.value.replace(/\D/g, '') })} inputMode="numeric" className={inputClass} /></Small>
                           <Small label="Rate ₹"><input value={i.rate} disabled={isCounter && settings?.counterCanEditRate === false} onChange={(e) => update(i.key, { rate: e.target.value })} inputMode="decimal" className={inputClass} /></Small>
                           <Small label="Discount ₹"><input value={i.discount} onChange={(e) => update(i.key, { discount: e.target.value })} inputMode="decimal" placeholder="0" className={inputClass} /></Small>
-                          <Small label="Warranty"><input value={i.warranty} onChange={(e) => update(i.key, { warranty: e.target.value })} maxLength={60} placeholder="None" className={inputClass} /></Small>
+                          <Small label="Warranty"><SuggestInput value={i.warranty} onChange={(warranty) => update(i.key, { warranty })} options={options('WARRANTY')} placeholder="None" /></Small>
                           {!i.phone && <Small label="Serial no."><input value={i.serial} onChange={(e) => update(i.key, { serial: e.target.value })} maxLength={40} placeholder="Optional" className={inputClass} /></Small>}
                         </div>
                         {wrong && <div className="sm:pl-12"><FieldError>{wrong}</FieldError></div>}
@@ -218,6 +220,23 @@ export function SalesBillingPage() {
               {items.length > 0 && (
                 <Field label="Box contents handed over" hint="Printed on the invoice" className="mt-4">
                   <input value={boxContents} onChange={(e) => setBoxContents(e.target.value)} maxLength={150} placeholder="e.g. Phone, cable, SIM pin, manual" className={inputClass} />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {options('BOX_CONTENT').map(({ value }) => {
+                      const given = boxContents.split(',').map((x) => x.trim()).filter(Boolean);
+                      const on = given.some((x) => x.toLowerCase() === value.toLowerCase());
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setBoxContents((on ? given.filter((x) => x.toLowerCase() !== value.toLowerCase()) : [...given, value]).join(', ').slice(0, 150))}
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition active:scale-95 ${on ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-300 hover:ring-brand-500'}`}
+                        >
+                          {value}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </Field>
               )}
               <FieldError>{errors.items}</FieldError>

@@ -1,37 +1,15 @@
 import { z } from 'zod';
-import { ROLES, type Role } from '../roles.js';
 import { businessDate } from './accounts.js';
 import { roundMoney } from './billing.js';
 import { optionalText, queryBoolean } from './common.js';
 import { isValidImei, mobileNumber } from './jobs.js';
+import type { SalesPermission } from './sales-access.js';
 import { GSTIN_PATTERN } from './settings.js';
 
 /**
  * Sales & Trading department: phones, accessories and other goods. It has its own products, stock, purchases,
  * invoices, money and settings, and never reads or writes the Service department's.
  */
-
-// ─── Who may do what ────────────────────────────────────────────────────────
-
-const { SUPER_ADMIN, BRANCH_MANAGER, CCO, ACCOUNTS, CENTRAL_STOREKEEPER, SALES_OPERATOR } = ROLES;
-/** Everyone who sees the Sales & Trading panel. */
-export const SALES_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER, CCO, SALES_OPERATOR, ACCOUNTS, CENTRAL_STOREKEEPER];
-/** Make bills, collect balances, take returns, receive stock. */
-export const SALES_BILLING_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER, CCO, SALES_OPERATOR];
-/** See invoices and the cash book. */
-export const SALES_MONEY_ROLES: readonly Role[] = [...SALES_BILLING_ROLES, ACCOUNTS];
-export const SALES_CANCEL_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER];
-/** Products, purchases and suppliers: kept at the Main Store. */
-export const SALES_STOCK_ROLES: readonly Role[] = [SUPER_ADMIN, CENTRAL_STOREKEEPER];
-/** Adjust stock, enter opening stock, send stock. */
-export const SALES_ADJUST_ROLES: readonly Role[] = [SUPER_ADMIN, CENTRAL_STOREKEEPER, BRANCH_MANAGER];
-export const SALES_COST_ROLES: readonly Role[] = [SUPER_ADMIN, CENTRAL_STOREKEEPER, BRANCH_MANAGER, ACCOUNTS];
-export const SALES_PROFIT_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER, ACCOUNTS];
-export const SALES_SETTINGS_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER];
-/** Enter the branch's GSTIN, which is needed before anything in Sales can be changed. */
-export const SALES_GSTIN_ROLES: readonly Role[] = [SUPER_ADMIN, BRANCH_MANAGER, CCO];
-/** Bound by the branch's discount limit. */
-export const SALES_COUNTER_ROLES: readonly Role[] = [CCO, SALES_OPERATOR];
 
 // ─── Lists ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +26,7 @@ export type SalesPayMode = (typeof SALES_PAY_MODES)[number];
 export const SALES_PAY_MODE_LABELS: Record<SalesPayMode, string> = {
   CASH: 'Cash', UPI: 'UPI', CARD: 'Card', EMI: 'EMI / Finance', EXCHANGE: 'Old phone', CREDIT_NOTE: 'Return credit',
 };
+export const SALES_OPTIONAL_PAY_MODES = ['UPI', 'CARD', 'EMI', 'EXCHANGE'] as const;
 /** Modes in which real money moves: refunds, expenses and supplier payments. */
 export const SALES_MONEY_MODES = ['CASH', 'UPI', 'CARD'] as const;
 /** Refunds may also go back through the finance company. */
@@ -445,6 +424,8 @@ export type SalesInvoiceDto = {
     discount: number; taxable: number; gstAmount: number; amount: number; warranty: string | null; returnedQty: number;
   }[];
   warrantyTerms: { category: SalesCategory; terms: string }[];
+  /** Bottom notes for a branch without its own terms; null = the built-in ones. */
+  notes: string | null;
   payments: SalesPaymentDto[];
   returns: { id: string; returnNumber: string; at: string; by: string; reason: string; total: number; adjustedToDue: number; refunded: number; credit: number; creditUsed: number; items: string }[];
   can: { collect: boolean; cancel: boolean; return: boolean };
@@ -483,9 +464,6 @@ export type SalesReturnListItem = {
 
 // ─── Cash book ──────────────────────────────────────────────────────────────
 
-export const SALES_EXPENSE_CATEGORIES = [
-  'Transport / courier', 'Packing material', 'Advertising', 'Salary / incentive', 'Rent', 'Electricity', 'Tea / snacks', 'Stationery', 'Bank / card charges', 'Other',
-] as const;
 export const salesExpenseSchema = z.object({
   branchId: z.uuid().nullish(),
   category: z.string().trim().min(2, 'Select a category').max(60),
@@ -520,6 +498,10 @@ export const salesSettingsSchema = z.object({
   costMethod: z.enum(['LATEST', 'AVERAGE']),
   taxInclusive: z.boolean(),
   categoryDefaults: z.object({ MOBILE: categoryDefault, ACCESSORY: categoryDefault, OTHER: categoryDefault }),
+  /** Payment modes not offered on bills. Cash always is, and credit given on a return must stay usable. */
+  payModesOff: z.array(z.enum(SALES_OPTIONAL_PAY_MODES)).default([]),
+  /** Notes at the bottom of invoices of branches without their own terms, one per line. */
+  invoiceNotes: optionalText(1500),
 });
 export type SalesSettingsData = z.output<typeof salesSettingsSchema>;
 /** `updateProducts`: categories whose products still on the old GST % move to the new one. */
@@ -568,10 +550,10 @@ export const SALES_REPORTS = {
   outstanding: 'Outstanding / Balance Due',
 } as const;
 export type SalesReportKey = keyof typeof SALES_REPORTS;
-/** Reports a role may open: profit and purchase rates are restricted. */
-export const salesReportsFor = (role: Role): SalesReportKey[] =>
+/** Reports someone with these permissions may open. */
+export const salesReportsFor = (can: ReadonlySet<SalesPermission>): SalesReportKey[] =>
   (Object.keys(SALES_REPORTS) as SalesReportKey[]).filter((k) =>
-    (k === 'profit' ? SALES_PROFIT_ROLES : k === 'purchase' ? SALES_STOCK_ROLES : k === 'stock' ? SALES_ROLES : SALES_MONEY_ROLES).includes(role),
+    can.has(k === 'profit' ? 'profit' : k === 'purchase' ? 'purchases' : k === 'stock' ? 'reports' : 'salesFigures'),
   );
 export const salesReportQuerySchema = z.object({
   from: businessDate,
@@ -592,10 +574,15 @@ export type SalesReportDto = {
 };
 
 export type SalesDashboardDto = {
-  today: { bills: number; sales: number; returns: number; collected: Record<SalesPayMode, number> };
-  month: { bills: number; sales: number; profit: number | null };
-  due: { bills: number; amount: number };
+  /** Null without permission for sales totals. */
+  today: { bills: number; sales: number; returns: number; collected: Record<SalesPayMode, number> } | null;
+  month: { bills: number; sales: number; profit: number | null } | null;
+  due: { bills: number; amount: number } | null;
   stock: { pieces: number; low: number; saleValue: number; costValue: number | null };
   incoming: number;
+};
+/** One branch on the Super Admin's Branch Overview. `staff` = Branch Managers and CCOs, who can enter the GSTIN. */
+export type SalesBranchOverview = {
+  id: string; code: string; name: string; gstin: string | null; staff: string[]; monthBills: number; monthSales: number; due: number; pieces: number; incoming: number; lastBillAt: string | null;
 };
 export type SalesAuditRow = { id: string; at: string; action: string; by: string; branch: string | null; details: string };

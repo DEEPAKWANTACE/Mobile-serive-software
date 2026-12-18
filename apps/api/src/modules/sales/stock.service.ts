@@ -1,7 +1,5 @@
 import {
   ROLES,
-  SALES_ADJUST_ROLES,
-  SALES_BILLING_ROLES,
   type Paginated,
   type SalesAdjustData,
   type SalesLedgerQuery,
@@ -16,8 +14,7 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { addPhones, assertRole, audit, lockRow, moveStock, nextSeriesNumber, pieceCost, recordCost, seesCost, viewBranch, workBranch } from './core.ts';
+import { addPhones, assertCan, audit, lockRow, moveStock, nextSeriesNumber, pieceCost, recordCost, seesCost, viewBranch, workBranch, type Actor } from './core.ts';
 import { productSearch } from './products.service.ts';
 import { salesSettings } from './settings.service.ts';
 
@@ -61,10 +58,11 @@ export async function listUnits(q: SalesUnitQuery, actor: Actor): Promise<SalesU
 
 /** Own selling rate for one phone (second-hand phones differ from each other). */
 export async function setUnitPrice(id: string, sellingPrice: number | null, actor: Actor) {
-  assertRole(actor, SALES_ADJUST_ROLES);
+  assertCan(actor, 'adjustStock');
   const unit = await prisma.salesUnit.findUnique({ where: { id }, select: { branchId: true, status: true, imei1: true, sellingPrice: true } });
   if (!unit) throw HttpError.notFound('Phone not found');
-  if (actor.role === ROLES.BRANCH_MANAGER && unit.branchId !== actor.branchId) throw HttpError.forbidden();
+  const scope = viewBranch(actor);
+  if (scope && unit.branchId !== scope) throw HttpError.forbidden();
   if (unit.status !== 'IN_STOCK') throw HttpError.conflict('This phone is not in stock');
   await prisma.$transaction(async (tx) => {
     await tx.salesUnit.update({ where: { id }, data: { sellingPrice } });
@@ -75,7 +73,7 @@ export async function setUnitPrice(id: string, sellingPrice: number | null, acto
 // ─── Adjustments ────────────────────────────────────────────────────────────
 
 export async function adjust(data: SalesAdjustData, actor: Actor) {
-  assertRole(actor, SALES_ADJUST_ROLES);
+  assertCan(actor, 'adjustStock');
   const branchId = await workBranch(actor, data.branchId);
   const product = await prisma.salesProduct.findUnique({ where: { id: data.productId }, select: { id: true, code: true, name: true, category: true, latestCost: true, averageCost: true } });
   if (!product) throw HttpError.badRequest('Invalid request', { productId: ['Select a product'] });
@@ -162,13 +160,12 @@ async function ownSide(actor: Actor) {
   const own = actor.branchId ?? (actor.role === ROLES.CENTRAL_STOREKEEPER ? await workBranch(actor) : null);
   return (branchId: string) => branchId === own;
 }
-const RECEIVE_ROLES = [...SALES_BILLING_ROLES, ROLES.CENTRAL_STOREKEEPER];
 
 const toTransferDto = (t: TransferRow, actor: Actor, isOwn: (id: string) => boolean): SalesTransferDto => ({
   id: t.id, transferNumber: t.transferNumber, status: t.status, from: t.fromBranch, to: t.toBranch, note: t.note, sentBy: t.sentBy.name, sentAt: t.sentAt.toISOString(),
   receivedBy: t.receivedBy?.name ?? null, receivedAt: t.receivedAt?.toISOString() ?? null,
-  canReceive: t.status === 'SENT' && RECEIVE_ROLES.includes(actor.role) && isOwn(t.toBranchId),
-  canCancel: t.status === 'SENT' && SALES_ADJUST_ROLES.includes(actor.role) && isOwn(t.fromBranchId),
+  canReceive: t.status === 'SENT' && actor.can.has('receiveStock') && isOwn(t.toBranchId),
+  canCancel: t.status === 'SENT' && actor.can.has('sendStock') && isOwn(t.fromBranchId),
   lines: t.lines.map((l) => ({ code: l.product.code, name: l.product.name, category: l.product.category, quantity: l.quantity, imeis: l.imeis })),
 });
 
@@ -198,7 +195,7 @@ export async function listTransfers(q: SalesTransferQuery, actor: Actor): Promis
 }
 
 export async function sendTransfer(data: SalesTransferData, actor: Actor) {
-  assertRole(actor, SALES_ADJUST_ROLES, 'Only the Main Store or the Branch Manager can send stock');
+  assertCan(actor, 'sendStock', 'Your role cannot send stock');
   const fromBranchId = await workBranch(actor, data.fromBranchId);
   if (fromBranchId === data.toBranchId) throw HttpError.badRequest('Invalid request', { toBranchId: ['Select a different branch'] });
   const to = await prisma.branch.findUnique({ where: { id: data.toBranchId }, select: { isActive: true, name: true } });

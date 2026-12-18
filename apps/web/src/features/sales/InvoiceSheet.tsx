@@ -18,7 +18,8 @@ const GREY = '#55585c';
 const LINE = '#c9d2d6';
 const BOX = `1px solid ${DARK}`;
 
-const DEFAULT_NOTES = [
+/** Printed until a branch has its own terms, or the Super Admin writes other notes. */
+export const DEFAULT_NOTES = [
   "Warranty is given by the brand's service centre, as per the brand's terms.",
   'Please check the IMEI on the phone (dial *#06#) with the IMEI on this bill.',
   'Keep this bill safe. The service centre may ask for it.',
@@ -50,7 +51,7 @@ export function InvoiceSheet({ inv }: { inv: SalesInvoiceDto }) {
   const modes = Object.entries(byMode).map(([m, amount]) => ({ label: SALES_PAY_MODE_LABELS[m as keyof typeof SALES_PAY_MODE_LABELS], amount }));
   const paidBy = modes.length === 1 ? modes[0]!.label : modes.map((m) => `${m.label} ${money(m.amount)}`).join(', ');
   const finance = [...new Set(received.filter((p) => p.mode === 'EMI').map((p) => p.reference).filter(Boolean))].join(', ');
-  const notes = [...(shop.terms ? lines(shop.terms) : DEFAULT_NOTES), ...inv.warrantyTerms.flatMap((w) => lines(w.terms))];
+  const notes = [...(shop.terms || inv.notes ? lines(shop.terms ?? inv.notes!) : DEFAULT_NOTES), ...inv.warrantyTerms.flatMap((w) => lines(w.terms))];
 
   const cols: { head: string; width?: number; align?: CSSProperties['textAlign'] }[] = [
     { head: 'S.No', width: 33, align: 'center' },

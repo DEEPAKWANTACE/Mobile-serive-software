@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { SALES_MONEY_MODES, SALES_PAY_MODE_LABELS, SALES_REFUND_MODES, type SalesCategory, type SalesSettingsDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { inputClass } from '@/components/ui/Field';
+import { SuggestInput, type Suggestion } from '@/components/ui/SuggestInput';
 import { QuickDateRange } from '@/components/ui/QuickDateRange';
 import { api, ApiError } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
@@ -75,9 +76,9 @@ export const Badge = ({ tone = 'grey', children }: { tone?: keyof typeof tones; 
 export const StockCount = ({ stock, low }: { stock: number; low: number }) => <Badge tone={stock === 0 ? 'red' : stock <= low ? 'amber' : 'green'}>{stock === 0 ? 'Out of stock' : `${stock} in stock`}</Badge>;
 
 /** Segmented tabs for switching views. */
-export function Tabs<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string }) {
+export function Tabs<T extends string>({ value, onChange, options, label, wrap }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string; wrap?: boolean }) {
   return (
-    <div role="tablist" aria-label={label} className="flex max-w-full gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1">
+    <div role="tablist" aria-label={label} className={`flex max-w-full gap-1 rounded-lg bg-slate-100 p-1 ${wrap ? 'flex-wrap' : 'overflow-x-auto'}`}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -110,8 +111,10 @@ export function Switch({ checked, onChange, label, hint, disabled }: { checked: 
 }
 
 /** Asks for a reason before something is undone. */
-export function ReasonForm({ text, confirmLabel, saving, error, onConfirm, onClose, children, disabled }: {
+export function ReasonForm({ text, confirmLabel, saving, error, onConfirm, onClose, children, disabled, reasons }: {
   text: ReactNode; confirmLabel: string; saving: boolean; error?: string; onConfirm: (reason: string) => void; onClose: () => void; children?: ReactNode; disabled?: boolean;
+  /** Offered in a dropdown; another reason can still be typed. */
+  reasons?: Suggestion[];
 }) {
   const [reason, setReason] = useState('');
   return (
@@ -120,7 +123,7 @@ export function ReasonForm({ text, confirmLabel, saving, error, onConfirm, onClo
       {children}
       <label className="block">
         <span className="mb-1 block text-sm font-medium text-slate-700">Reason <span className="text-red-500">*</span></span>
-        <input value={reason} onChange={(e) => setReason(e.target.value)} data-autofocus maxLength={200} className={inputClass} />
+        {reasons ? <SuggestInput value={reason} onChange={setReason} options={reasons} placeholder="Choose or type" /> : <input value={reason} onChange={(e) => setReason(e.target.value)} data-autofocus maxLength={200} className={inputClass} />}
         {error && <span data-field-error className="mt-1 block text-xs text-red-600">{error}</span>}
       </label>
       <div className="flex justify-end gap-2">

@@ -1,8 +1,5 @@
 import {
-  ROLES,
   roundMoney,
-  SALES_CANCEL_ROLES,
-  SALES_MONEY_ROLES,
   type SalesCashBookDto,
   type SalesCashQuery,
   type SalesClosingData,
@@ -13,8 +10,7 @@ import {
 import { businessRange, businessToday, startOfBusinessDay } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { assertRole, audit, viewBranch, workBranch } from './core.ts';
+import { assertCan, audit, viewBranch, workBranch, type Actor } from './core.ts';
 
 const empty = (): SalesModeTotals => ({ CASH: 0, UPI: 0, CARD: 0, EMI: 0, EXCHANGE: 0, CREDIT_NOTE: 0, total: 0 });
 const add = (t: SalesModeTotals, mode: SalesPayMode, amount: number) => {
@@ -81,13 +77,13 @@ export async function cashBook(q: SalesCashQuery, actor: Actor): Promise<SalesCa
       expectedCash: closing.expectedCash.toNumber(), countedCash: closing.countedCash.toNumber(), difference: roundMoney(closing.countedCash.toNumber() - closing.expectedCash.toNumber()),
       note: closing.note, by: closing.closedBy.name, at: closing.closedAt.toISOString(),
     },
-    canClose: !!branchId && from === to && SALES_MONEY_ROLES.includes(actor.role) && (!closing || SALES_CANCEL_ROLES.includes(actor.role)),
+    canClose: !!branchId && from === to && actor.can.has(closing ? 'reopenDay' : 'closeDay'),
   };
 }
 
 /** An expense paid in several modes becomes one entry per mode. */
 export async function addExpense(data: SalesExpenseData, actor: Actor) {
-  assertRole(actor, SALES_MONEY_ROLES);
+  assertCan(actor, 'addExpense');
   const branchId = await workBranch(actor, data.branchId);
   const expenseDate = data.expenseDate ?? businessToday();
   if (expenseDate > businessToday()) throw HttpError.badRequest('Invalid request', { expenseDate: ['Date cannot be in the future'] });
@@ -100,7 +96,7 @@ export async function addExpense(data: SalesExpenseData, actor: Actor) {
 }
 
 export async function voidExpense(id: string, reason: string, actor: Actor) {
-  assertRole(actor, [...SALES_CANCEL_ROLES, ROLES.ACCOUNTS], 'Only the Branch Manager or Accounts can remove an expense');
+  assertCan(actor, 'removeExpense', 'Your role cannot remove expenses');
   const e = await prisma.salesExpense.findUnique({ where: { id }, select: { branchId: true, amount: true, category: true } });
   const scope = viewBranch(actor);
   if (!e || (scope && e.branchId !== scope)) throw HttpError.notFound('Expense not found');
@@ -115,7 +111,7 @@ export async function closeDay(data: SalesClosingData, actor: Actor) {
   const branchId = await workBranch(actor, data.branchId);
   if (data.date > businessToday()) throw HttpError.badRequest('This day has not started yet');
   const book = await cashBook({ branchId, from: data.date, to: data.date }, actor);
-  if (!book.canClose) throw HttpError.forbidden('This day is already closed. Only the Branch Manager can close it again');
+  if (!book.canClose) throw HttpError.forbidden('Your role cannot close this day, or it is already closed');
   const row = { expectedCash: book.closingCash, countedCash: data.countedCash, note: data.note ?? null, closedById: actor.sub, closedAt: new Date() };
   await prisma.$transaction(async (tx) => {
     const saved = await tx.salesDayClosing.upsert({ where: { branchId_date: { branchId, date: data.date } }, create: { branchId, date: data.date, ...row }, update: row });

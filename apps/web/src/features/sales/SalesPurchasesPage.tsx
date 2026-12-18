@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Ban, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { roundMoney, SALES_MONEY_MODES, SALES_STOCK_ROLES, type Paginated, type SalesProductDto, type SalesProductPage, type SalesPurchaseDto, type SalesSupplierDto } from '@msm/shared';
+import { roundMoney, SALES_MONEY_MODES, type Paginated, type SalesProductDto, type SalesProductPage, type SalesPurchaseDto, type SalesSupplierDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Combobox } from '@/components/ui/Combobox';
@@ -12,9 +12,9 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
 import { singleMode, splitIsComplete, SplitPayment, splitToPayments } from '@/components/ui/SplitPayment';
-import { useAuth } from '@/features/auth/auth-context';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDate, todayIso } from '@/lib/format';
+import { useSalesAccess } from './access';
 import { Badge, DateRange, FieldError, isPhone, moneyModes, ReasonForm, Tabs, useSales, useSalesSave } from './common';
 import { PhonesInput, readPhones } from './PhonesInput';
 import { ProductForm } from './ProductForm';
@@ -22,8 +22,8 @@ import { SupplierForm } from './SalesSuppliersPage';
 
 /** Purchases of the Sales department, entered at the Main Store. Stock goes up as soon as a bill is saved. */
 export function SalesPurchasesPage() {
-  const { user } = useAuth();
-  const manages = !!user && SALES_STOCK_ROLES.includes(user.role);
+  const { can } = useSalesAccess();
+  const manages = can.has('purchases');
   const [tab, setTab] = useState<'new' | 'list'>(manages ? 'new' : 'list');
   return (
     <div>

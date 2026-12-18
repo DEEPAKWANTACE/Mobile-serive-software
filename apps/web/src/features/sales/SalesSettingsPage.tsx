@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ROLES, SALES_CATEGORIES, SALES_CATEGORY_LABELS, type SalesSettingsDto } from '@msm/shared';
+import { ROLES, SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_OPTIONAL_PAY_MODES, SALES_PAY_MODE_LABELS, type SalesSettingsDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Field, inputClass } from '@/components/ui/Field';
@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
+import { DEFAULT_NOTES } from './InvoiceSheet';
 import { NeedBranch, Switch, useSalesSave, useSalesSettings } from './common';
 
 /** Branch details on sales invoices and counter rules (Branch Manager), and department defaults (Super Admin). */
@@ -64,7 +65,7 @@ function BranchForm({ data }: { data: NonNullable<SalesSettingsDto['branch']> })
 
 function DepartmentForm({ data }: { data: SalesSettingsDto }) {
   const [v, setV] = useState(() => ({
-    costMethod: data.costMethod, taxInclusive: data.taxInclusive,
+    costMethod: data.costMethod, taxInclusive: data.taxInclusive, payModesOff: data.payModesOff, invoiceNotes: data.invoiceNotes ?? DEFAULT_NOTES.join('\n'),
     categoryDefaults: Object.fromEntries(SALES_CATEGORIES.map((c) => { const d = data.categoryDefaults[c]; return [c, { gstRate: String(d.gstRate), hsnCode: d.hsnCode ?? '', warranty: d.warranty ?? '', warrantyTerms: d.warrantyTerms ?? '' }]; })) as Record<(typeof SALES_CATEGORIES)[number], { gstRate: string; hsnCode: string; warranty: string; warrantyTerms: string }>,
   }));
   const [keepRates, setKeepRates] = useState<string[]>([]);
@@ -102,6 +103,14 @@ function DepartmentForm({ data }: { data: SalesSettingsDto }) {
               </fieldset>
             );
           })}
+          <fieldset className="text-sm">
+            <legend className="mb-2 font-medium">Payment modes offered on bills</legend>
+            <div className="flex flex-wrap gap-x-8 gap-y-3">
+              {SALES_OPTIONAL_PAY_MODES.map((m) => <Switch key={m} checked={!v.payModesOff.includes(m)} onChange={(on) => setV({ ...v, payModesOff: on ? v.payModesOff.filter((x) => x !== m) : [...v.payModesOff, m] })} label={SALES_PAY_MODE_LABELS[m]} />)}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Cash and return credit are always there.</p>
+          </fieldset>
+          <Field label="Notes at the bottom of invoices" hint="One per line. A branch with its own terms prints those instead"><textarea value={v.invoiceNotes} onChange={(e) => setV({ ...v, invoiceNotes: e.target.value })} rows={4} maxLength={1500} className={inputClass} /></Field>
           <Switch checked={v.taxInclusive} onChange={(taxInclusive) => setV({ ...v, taxInclusive })} label="New products: selling rate includes GST" hint="Can be changed for each product" />
           <fieldset className="text-sm">
             <legend className="mb-2 font-medium">Purchase cost for profit (accessories and others)</legend>

@@ -1,6 +1,4 @@
 import {
-  SALES_ADJUST_ROLES,
-  SALES_STOCK_ROLES,
   salesImportRowSchema,
   type SalesCategory,
   type SalesCondition,
@@ -18,8 +16,8 @@ import {
 import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { addPhones, assertRole, audit, imeisInStock, moveStock, nextNumber, pieceCost, recordCost, searchWords, seesCost, sum, viewBranch, workBranch, type Tx } from './core.ts';
+import { addPhones, assertCan, audit, imeisInStock, moveStock, nextNumber, pieceCost, recordCost, searchWords, seesCost, sum, viewBranch, workBranch, type Tx, type Actor } from './core.ts';
+import { rememberOptions } from './options.service.ts';
 import { salesSettings } from './settings.service.ts';
 
 // ─── Subcategories ──────────────────────────────────────────────────────────
@@ -35,7 +33,7 @@ async function assertFreeSubcategory(category: SalesCategory, name: string, exce
 }
 
 export async function createSubcategory(data: { category: SalesCategory; name: string }, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'manageProducts');
   await assertFreeSubcategory(data.category, data.name);
   return prisma.$transaction(async (tx) => {
     const row = await tx.salesSubcategory.create({ data });
@@ -45,7 +43,7 @@ export async function createSubcategory(data: { category: SalesCategory; name: s
 }
 
 export async function updateSubcategory(id: string, data: { name?: string; isActive?: boolean }, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'manageProducts');
   const row = await prisma.salesSubcategory.findUnique({ where: { id } });
   if (!row) throw HttpError.notFound('Subcategory not found');
   if (data.name) await assertFreeSubcategory(row.category, data.name, id);
@@ -156,18 +154,19 @@ async function assertSubcategory(category: SalesCategory, id?: string | null) {
 const duplicateCode = () => HttpError.badRequest('Invalid request', { code: ['This part code is already used'] });
 
 export async function createProduct({ code, ...data }: SalesProductCreateData, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'manageProducts');
   await assertSubcategory(data.category, data.subcategoryId);
   if (code && (await prisma.salesProduct.findUnique({ where: { code }, select: { id: true } }))) throw duplicateCode();
   return prisma.$transaction(async (tx) => {
     const row = await tx.salesProduct.create({ data: { ...data, code: code || (await freeCode(tx, data.category, data.condition)) }, select: productSelect });
+    await rememberOptions(tx, data);
     await audit(tx, actor, null, 'product_created', 'sales_product', row.id, { code: row.code, name: row.name, sellingPrice: data.sellingPrice });
     return toProductDto(row, 0, true, 'LATEST');
   });
 }
 
 export async function updateProduct(id: string, data: SalesProductUpdateData, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'manageProducts');
   const before = await prisma.salesProduct.findUnique({ where: { id }, include: { _count: { select: { movements: true } }, stocks: { select: { quantity: true } } } });
   if (!before) throw HttpError.notFound('Product not found');
   const category = data.category ?? before.category;
@@ -177,6 +176,7 @@ export async function updateProduct(id: string, data: SalesProductUpdateData, ac
   if (data.code && data.code !== before.code && (await prisma.salesProduct.findUnique({ where: { code: data.code }, select: { id: true } }))) throw duplicateCode();
   await prisma.$transaction(async (tx) => {
     await tx.salesProduct.update({ where: { id }, data });
+    await rememberOptions(tx, { brand: before.brand, ...data });
     await audit(tx, actor, null, 'product_updated', 'sales_product', id, {
       code: before.code,
       ...(data.sellingPrice !== undefined && data.sellingPrice !== before.sellingPrice.toNumber() && { sellingPrice: { from: before.sellingPrice.toNumber(), to: data.sellingPrice } }),
@@ -191,6 +191,7 @@ export async function usedPhoneProduct(tx: Tx, brand: string, model: string) {
   const found = await tx.salesProduct.findFirst({ where: { category: 'MOBILE', condition: 'USED', isActive: true, brand: same(brand), model: same(model) }, select: { id: true, name: true } });
   if (found) return found;
   const { taxInclusive, categoryDefaults } = await salesSettings();
+  await rememberOptions(tx, { brand, model });
   return tx.salesProduct.create({
     data: {
       code: await freeCode(tx, 'MOBILE', 'USED'), name: `${brand} ${model} (second-hand)`, category: 'MOBILE', condition: 'USED', brand, model,
@@ -206,9 +207,9 @@ type Group = { first: SalesImportRow; productId: string | null; category: SalesC
 
 /** Checks every row first; saves all of them, or none when any row has a mistake. */
 export async function importStock(data: SalesImportData, actor: Actor): Promise<SalesImportResult> {
-  assertRole(actor, SALES_ADJUST_ROLES);
+  assertCan(actor, 'adjustStock');
   const branchId = await workBranch(actor, data.branchId);
-  const mayCreate = SALES_STOCK_ROLES.includes(actor.role);
+  const mayCreate = actor.can.has('manageProducts');
   const errors: SalesImportResult['errors'] = [];
   // Row 1 of the sheet is the heading.
   const fail = (index: number, message: string) => errors.push({ row: index + 2, message });
@@ -290,6 +291,7 @@ export async function importStock(data: SalesImportData, actor: Actor): Promise<
             },
           });
           productId = created.id;
+          await rememberOptions(tx, r);
         } else if (g.sellingPrice !== null && mayCreate) {
           await tx.salesProduct.update({ where: { id: productId }, data: { sellingPrice: g.sellingPrice } });
         }

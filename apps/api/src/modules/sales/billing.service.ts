@@ -1,8 +1,6 @@
 import {
   roundMoney,
-  SALES_BILLING_ROLES,
-  SALES_CANCEL_ROLES,
-  SALES_COUNTER_ROLES,
+  SALES_PAY_MODE_LABELS,
   salesLineAmounts,
   salesReturnShare,
   type Paginated,
@@ -24,8 +22,7 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import { optionalBusinessRange } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { addPhones, assertRole, audit, lockRow, moveStock, nextSeriesNumber, pieceCost, restockPhone, seesCost, sum, viewBranch, workBranch, type Tx } from './core.ts';
+import { addPhones, assertCan, audit, lockRow, moveStock, nextSeriesNumber, pieceCost, restockPhone, seesCost, sum, viewBranch, workBranch, type Tx, type Actor } from './core.ts';
 import { productSearch, productSelect, stockMap, toProductDto, usedPhoneProduct } from './products.service.ts';
 import { branchSettings, salesSettings } from './settings.service.ts';
 
@@ -67,6 +64,13 @@ export async function findCustomer(phone: string, actor: Actor, requested?: stri
     due: due._sum.due?.toNumber() ?? 0,
     credits: credits.map((c) => ({ returnNumber: c.returnNumber, left: roundMoney(c.credit.toNumber() - c.creditUsed.toNumber()) })).filter((c) => c.left > 0),
   };
+}
+
+/** Modes switched off in Sales Settings take no new money. */
+async function assertPayModes(rows: SalesReceiptData) {
+  const { payModesOff } = await salesSettings();
+  const off = rows.find((r) => payModesOff.some((m) => m === r.mode));
+  if (off) throw HttpError.badRequest('Invalid request', { payments: [`${SALES_PAY_MODE_LABELS[off.mode]} is switched off in Sales Settings`] });
 }
 
 // ─── Receiving money ────────────────────────────────────────────────────────
@@ -115,7 +119,8 @@ async function changeCredit(tx: Tx, returnNumber: string, amount: number, invoic
 // ─── New bill ───────────────────────────────────────────────────────────────
 
 export async function createInvoice(data: SalesInvoiceData, actor: Actor) {
-  assertRole(actor, SALES_BILLING_ROLES);
+  assertCan(actor, 'billing');
+  await assertPayModes(data.payments);
   const branchId = await workBranch(actor, data.branchId);
   const [rules, settings] = await Promise.all([branchSettings(branchId), salesSettings()]);
   if (rules.branch.type === 'CENTRAL_STORE') throw HttpError.badRequest('The Main Store does not bill customers. Select a branch');
@@ -131,7 +136,7 @@ export async function createInvoice(data: SalesInvoiceData, actor: Actor) {
     prisma.salesProduct.findMany({ where: { id: { in: data.items.map((i) => i.productId) } }, select: productSelect }),
     prisma.salesUnit.findMany({ where: { id: { in: unitIds } } }),
   ]);
-  const isCounter = SALES_COUNTER_ROLES.includes(actor.role);
+  const isCounter = isCounterOnly(actor);
 
   const lines = data.items.map((i, sortOrder) => {
     const p = products.find((x) => x.id === i.productId);
@@ -262,13 +267,14 @@ async function loadInvoice(db: Tx | typeof prisma, id: string, actor: Actor) {
   return inv;
 }
 
-const isCounterOnly = (actor: Actor) => SALES_COUNTER_ROLES.includes(actor.role);
+/** Bound by the branch's counter limits. */
+const isCounterOnly = (actor: Actor) => !actor.can.has('overrideLimit');
 
 export async function getInvoice(id: string, actor: Actor): Promise<SalesInvoiceDto> {
   const inv = await loadInvoice(prisma, id, actor);
   const [settings, rules] = await Promise.all([salesSettings(), branchSettings(inv.branchId)]);
   const active = inv.status === 'ACTIVE';
-  const bills = SALES_BILLING_ROLES.includes(actor.role);
+  const { can } = actor;
   const plan = cancelPlan(inv);
   const withWarranty = new Set(inv.lines.filter((l) => l.warranty).map((l) => l.category));
   return {
@@ -283,6 +289,7 @@ export async function getInvoice(id: string, actor: Actor): Promise<SalesInvoice
       amount: l.amount.toNumber(), warranty: l.warranty, returnedQty: l.returnedQty,
     })),
     warrantyTerms: (Object.entries(settings.categoryDefaults) as [SalesCategory, { warrantyTerms?: string | null }][]).flatMap(([category, d]) => (d.warrantyTerms && withWarranty.has(category) ? [{ category, terms: d.warrantyTerms }] : [])),
+    notes: settings.invoiceNotes ?? null,
     payments: inv.payments.map((p) => ({
       id: p.id, kind: p.kind, mode: p.mode, amount: p.amount.toNumber(), reference: p.reference, at: p.createdAt.toISOString(), by: p.receivedBy.name,
       exchange: p.unit ? { name: p.unit.product.name, imei1: p.unit.imei1 } : null,
@@ -292,16 +299,17 @@ export async function getInvoice(id: string, actor: Actor): Promise<SalesInvoice
       refunded: r.refunded.toNumber(), credit: r.credit.toNumber(), creditUsed: r.creditUsed.toNumber(), items: r.lines.map((l) => `${l.invoiceLine.name} ×${l.quantity}${l.restocked ? '' : ' (damaged)'}`).join(', '),
     })),
     can: {
-      collect: active && bills && inv.due.toNumber() > 0,
-      cancel: active && SALES_CANCEL_ROLES.includes(actor.role) && !inv.returns.length,
-      return: active && bills && (!isCounterOnly(actor) || rules.counterCanReturn) && inv.lines.some((l) => l.returnedQty < l.quantity),
+      collect: active && can.has('billing') && inv.due.toNumber() > 0,
+      cancel: active && can.has('cancelInvoice') && !inv.returns.length,
+      return: active && can.has('takeReturn') && (!isCounterOnly(actor) || rules.counterCanReturn) && inv.lines.some((l) => l.returnedQty < l.quantity),
     },
     cancelRefund: { money: plan.money, phones: plan.phones.map((p) => `${p.unit!.product.name} · ${p.unit!.imei1}`) },
   };
 }
 
 export async function collect(id: string, payments: SalesReceiptData, actor: Actor) {
-  assertRole(actor, SALES_BILLING_ROLES);
+  assertCan(actor, 'billing');
+  await assertPayModes(payments);
   await prisma.$transaction(async (tx) => {
     await lockRow(tx, 'sales_invoices', id);
     const inv = await loadInvoice(tx, id, actor);
@@ -318,7 +326,7 @@ export async function collect(id: string, payments: SalesReceiptData, actor: Act
 // ─── Cancelling ─────────────────────────────────────────────────────────────
 
 export async function cancelInvoice(id: string, data: SalesCancelData, actor: Actor) {
-  assertRole(actor, SALES_CANCEL_ROLES, 'Only the Branch Manager can cancel an invoice');
+  assertCan(actor, 'cancelInvoice', 'Your role cannot cancel invoices');
   await prisma.$transaction(async (tx) => {
     await lockRow(tx, 'sales_invoices', id);
     const inv = await loadInvoice(tx, id, actor);
@@ -360,7 +368,7 @@ export async function cancelInvoice(id: string, data: SalesCancelData, actor: Ac
 
 /** Goods come back: first lowers the balance due, the rest is refunded or kept as credit for the next bill. */
 export async function returnGoods(id: string, data: SalesReturnData, actor: Actor) {
-  assertRole(actor, SALES_BILLING_ROLES);
+  assertCan(actor, 'takeReturn', 'Your role cannot take returns');
   return prisma.$transaction(async (tx) => {
     await lockRow(tx, 'sales_invoices', id);
     const inv = await loadInvoice(tx, id, actor);

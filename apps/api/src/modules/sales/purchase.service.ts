@@ -1,6 +1,5 @@
 import {
   roundMoney,
-  SALES_STOCK_ROLES,
   type Paginated,
   type SalesPurchaseData,
   type SalesPurchaseDto,
@@ -14,8 +13,7 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import { businessToday } from '../../lib/business-date.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { addPhones, assertRole, audit, centralBranchId, lockRow, moveStock, recordCost, sum, viewBranch, type Tx } from './core.ts';
+import { addPhones, assertCan, audit, centralBranchId, lockRow, moveStock, recordCost, sum, viewBranch, type Tx, type Actor } from './core.ts';
 import { productSearch } from './products.service.ts';
 
 // ─── Suppliers ──────────────────────────────────────────────────────────────
@@ -41,7 +39,7 @@ async function assertFreeName(name: string, exceptId?: string) {
 }
 
 export async function createSupplier(data: SalesSupplierData, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, ['suppliers', 'purchases']);
   await assertFreeName(data.name);
   return prisma.$transaction(async (tx) => {
     const row = await tx.salesSupplier.create({ data, select: { id: true, name: true } });
@@ -51,7 +49,7 @@ export async function createSupplier(data: SalesSupplierData, actor: Actor) {
 }
 
 export async function updateSupplier(id: string, data: Partial<SalesSupplierData> & { isActive?: boolean }, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'suppliers');
   if (data.name) await assertFreeName(data.name, id);
   await prisma.$transaction(async (tx) => {
     const row = await tx.salesSupplier.update({ where: { id }, data, select: { name: true } });
@@ -87,7 +85,7 @@ async function writePayments(tx: Tx, actor: Actor, p: { supplierId: string; supp
 }
 
 export async function paySupplier(id: string, data: SalesSupplierPaymentData, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'suppliers');
   const supplier = await prisma.salesSupplier.findUnique({ where: { id }, select: { name: true } });
   if (!supplier) throw HttpError.notFound('Supplier not found');
   if (data.purchaseId && !(await prisma.salesPurchase.findFirst({ where: { id: data.purchaseId, supplierId: id, cancelledAt: null }, select: { id: true } }))) throw HttpError.badRequest('Select a bill of this supplier');
@@ -140,7 +138,7 @@ export async function listPurchases(q: SalesPurchaseQuery, actor: Actor): Promis
 }
 
 export async function createPurchase(data: SalesPurchaseData, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'purchases');
   const branchId = await centralBranchId();
   const purchaseDate = data.purchaseDate ?? businessToday();
   if (purchaseDate > businessToday()) throw HttpError.badRequest('Invalid request', { purchaseDate: ['Date cannot be in the future'] });
@@ -196,7 +194,7 @@ export async function createPurchase(data: SalesPurchaseData, actor: Actor) {
  * shows as an advance with the supplier.
  */
 export async function cancelPurchase(id: string, reason: string, actor: Actor) {
-  assertRole(actor, SALES_STOCK_ROLES);
+  assertCan(actor, 'purchases');
   await prisma.$transaction(async (tx) => {
     await lockRow(tx, 'sales_purchases', id);
     const p = await tx.salesPurchase.findUnique({ where: { id }, include: purchaseInclude });

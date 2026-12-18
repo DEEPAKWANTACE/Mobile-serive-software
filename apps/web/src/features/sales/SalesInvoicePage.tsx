@@ -8,9 +8,11 @@ import { Card } from '@/components/ui/Card';
 import { inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { Modal } from '@/components/ui/Modal';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 import { singleMode, splitIsComplete, SplitPayment, splitToPayments } from '@/components/ui/SplitPayment';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDateTime } from '@/lib/format';
+import { useSalesOptions } from './access';
 import { Badge, FieldError, ReasonForm, refundModes, Switch, useSales, useSalesSave } from './common';
 import { InvoiceSheet, SHEET_WIDTH } from './InvoiceSheet';
 import { ReceiptEditor, receiptProblem, receiptRow, receiptsToBody } from './ReceiptEditor';
@@ -153,12 +155,14 @@ function CollectForm({ inv, onClose }: { inv: SalesInvoiceDto; onClose: () => vo
 
 function CancelForm({ inv, onClose }: { inv: SalesInvoiceDto; onClose: () => void }) {
   const { money: back, phones } = inv.cancelRefund;
+  const options = useSalesOptions();
   const [rows, setRows] = useState(() => singleMode<SalesRefundSplit[number]['mode']>('CASH'));
   const { save, saving, errors } = useSalesSave((reason: string) => api.post(`/sales/invoices/${inv.id}/cancel`, { reason, refunds: back > 0 ? splitToPayments(rows, back) : [] }), { success: 'Invoice cancelled', onDone: onClose, fields: ['reason', 'refunds'] });
   return (
     <ReasonForm
       text="The goods go back into stock and the invoice number stays on record as cancelled. This cannot be undone."
       confirmLabel="Cancel invoice"
+      reasons={options('CANCEL_REASON')}
       saving={saving}
       error={errors.reason}
       onConfirm={save}
@@ -176,6 +180,7 @@ function ReturnForm({ inv, onClose }: { inv: SalesInvoiceDto; onClose: () => voi
   const [picked, setPicked] = useState<Record<string, { quantity: string; restock: boolean }>>({});
   const [reason, setReason] = useState('');
   const [asCredit, setAsCredit] = useState(false);
+  const options = useSalesOptions();
   const [rows, setRows] = useState(() => singleMode<SalesRefundSplit[number]['mode']>('CASH'));
   const chosen = open.filter((l) => picked[l.id]).map((l) => ({ line: l, quantity: Math.min(Number(picked[l.id]!.quantity) || 0, l.quantity - l.returnedQty), restock: picked[l.id]!.restock }));
   const total = roundMoney(chosen.reduce((s, c) => s + salesReturnShare({ quantity: c.line.quantity, gst: c.line.gstAmount, amount: c.line.amount }, c.line.returnedQty, c.quantity).amount, 0));
@@ -220,7 +225,7 @@ function ReturnForm({ inv, onClose }: { inv: SalesInvoiceDto; onClose: () => voi
       </ul>
       <label className="block">
         <span className="mb-1 block text-sm font-medium text-slate-700">Reason <span className="text-red-500">*</span></span>
-        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className={inputClass} placeholder="e.g. Charger not working" />
+        <SuggestInput value={reason} onChange={setReason} options={options('RETURN_REASON')} placeholder="Choose or type" />
         <FieldError>{errors.reason}</FieldError>
       </label>
       {total > 0 && (

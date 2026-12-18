@@ -1,10 +1,11 @@
-import { lazy, type ComponentType } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router';
-import { ROLE_VALUES, ROLES, SALES_BILLING_ROLES, SALES_MONEY_ROLES, SALES_ROLES, SALES_SETTINGS_ROLES, SALES_STOCK_ROLES } from '@msm/shared';
+import { lazy, type ComponentType, type ReactNode } from 'react';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import { ROLE_VALUES, ROLES, SALES_ROLES, type SalesPermission } from '@msm/shared';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { useAuth } from '@/features/auth/auth-context';
 import { RequireAuth } from '@/features/auth/RequireAuth';
+import { SalesCan } from '@/features/sales/access';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
 // Each page is its own file, downloaded when first opened (and fetched in the background soon after sign-in),
@@ -91,6 +92,9 @@ const SalesTransfersPage = page(() => import('@/features/sales/SalesTransfersPag
 const SalesLedgerPage = page(() => import('@/features/sales/SalesLedgerPage'), 'SalesLedgerPage');
 const SalesReportsPage = page(() => import('@/features/sales/SalesReportsPage'), 'SalesReportsPage');
 const SalesSettingsPage = page(() => import('@/features/sales/SalesSettingsPage'), 'SalesSettingsPage');
+const SalesBranchesPage = page(() => import('@/features/sales/SalesBranchesPage'), 'SalesBranchesPage');
+const SalesAccessPage = page(() => import('@/features/sales/SalesAccessPage'), 'SalesAccessPage');
+const SalesMastersPage = page(() => import('@/features/sales/SalesMastersPage'), 'SalesMastersPage');
 const SalesHistoryPage = page(() => import('@/features/sales/SalesHistoryPage'), 'SalesHistoryPage');
 const PartsCatalogPage = page(() => import('@/features/catalog/PartsCatalogPage'), 'PartsCatalogPage');
 
@@ -102,6 +106,12 @@ function HomePage() {
   const { user } = useAuth();
   return user?.role === ROLES.SALES_OPERATOR ? <Navigate to="/sales" replace /> : <DashboardPage />;
 }
+
+/** A Sales page with the permission (one of several) it needs; no path = the first page. */
+const salesPage = (path: string | undefined, element: ReactNode, ...need: SalesPermission[]): RouteObject => ({
+  element: <SalesCan need={need} />,
+  children: [path ? { path, element } : { index: true, element }],
+});
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -117,29 +127,22 @@ export const router = createBrowserRouter([
             path: 'sales',
             element: <RequireAuth roles={[...SALES_ROLES]} />,
             children: [{ element: <SalesGstinGate />, children: [
-              { index: true, element: <SalesDashboardPage /> },
-              { path: 'stock', element: <SalesStockPage /> },
-              { path: 'transfers', element: <SalesTransfersPage /> },
-              { path: 'ledger', element: <SalesLedgerPage /> },
-              { path: 'reports', element: <SalesReportsPage /> },
-              { element: <RequireAuth roles={[...SALES_BILLING_ROLES]} />, children: [{ path: 'billing', element: <SalesBillingPage /> }] },
-              {
-                element: <RequireAuth roles={[...SALES_MONEY_ROLES]} />,
-                children: [
-                  { path: 'invoices', element: <SalesInvoicesPage /> },
-                  { path: 'invoices/:id', element: <SalesInvoicePage /> },
-                  { path: 'returns', element: <SalesReturnsPage /> },
-                  { path: 'cash', element: <SalesCashPage /> },
-                ],
-              },
-              {
-                element: <RequireAuth roles={[...SALES_STOCK_ROLES]} />,
-                children: [{ path: 'purchases', element: <SalesPurchasesPage /> }, { path: 'suppliers', element: <SalesSuppliersPage /> }],
-              },
-              {
-                element: <RequireAuth roles={[...SALES_SETTINGS_ROLES]} />,
-                children: [{ path: 'settings', element: <SalesSettingsPage /> }, { path: 'history', element: <SalesHistoryPage /> }],
-              },
+              salesPage(undefined, <SalesDashboardPage />, 'dashboard'),
+              salesPage('billing', <SalesBillingPage />, 'billing'),
+              salesPage('invoices', <SalesInvoicesPage />, 'invoices'),
+              salesPage('invoices/:id', <SalesInvoicePage />, 'invoices', 'billing', 'returns', 'cash'),
+              salesPage('returns', <SalesReturnsPage />, 'returns'),
+              salesPage('cash', <SalesCashPage />, 'cash'),
+              salesPage('stock', <SalesStockPage />, 'stock'),
+              salesPage('purchases', <SalesPurchasesPage />, 'purchases'),
+              salesPage('suppliers', <SalesSuppliersPage />, 'suppliers'),
+              salesPage('transfers', <SalesTransfersPage />, 'transfers'),
+              salesPage('ledger', <SalesLedgerPage />, 'ledger'),
+              salesPage('reports', <SalesReportsPage />, 'reports'),
+              salesPage('settings', <SalesSettingsPage />, 'settings'),
+              salesPage('history', <SalesHistoryPage />, 'history'),
+              salesPage('masters', <SalesMastersPage />, 'masters'),
+              { element: <SalesCan superAdmin />, children: [{ path: 'access', element: <SalesAccessPage /> }, { path: 'branches', element: <SalesBranchesPage /> }] },
             ] }],
           },
           { element: <RequireAuth roles={SERVICE_ROLES} />, children: [{ path: 'reminders', element: <MyRemindersPage /> }] },

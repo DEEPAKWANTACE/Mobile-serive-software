@@ -2,7 +2,6 @@ import {
   ROLES,
   SALES_CATEGORIES,
   SALES_GSTIN_ROLES,
-  SALES_SETTINGS_ROLES,
   type SalesBranchSettingsData,
   type SalesGstinData,
   type SalesSettingsData,
@@ -12,14 +11,15 @@ import {
 } from '@msm/shared';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
-import type { Actor } from '../../lib/request-context.ts';
-import { assertRole, audit, financialYear, seriesNumber, viewBranch, workBranch } from './core.ts';
+import { assertCan, audit, financialYear, seriesNumber, viewBranch, workBranch, type Actor } from './core.ts';
 
 const blank = { gstRate: 18, hsnCode: null, warranty: null, warrantyTerms: null };
-const DEFAULTS: SalesSettingsData = {
+export const DEFAULTS: SalesSettingsData = {
   costMethod: 'LATEST',
   taxInclusive: true,
   categoryDefaults: { MOBILE: { ...blank, hsnCode: '8517' }, ACCESSORY: blank, OTHER: blank },
+  payModesOff: [],
+  invoiceNotes: null,
 };
 
 export async function salesSettings(): Promise<SalesSettingsData> {
@@ -29,6 +29,8 @@ export async function salesSettings(): Promise<SalesSettingsData> {
     costMethod: row.costMethod === 'AVERAGE' ? 'AVERAGE' : 'LATEST',
     taxInclusive: row.taxInclusive,
     categoryDefaults: { ...DEFAULTS.categoryDefaults, ...(row.categoryDefaults as Partial<SalesSettingsData['categoryDefaults']>) },
+    payModesOff: row.payModesOff as SalesSettingsData['payModesOff'],
+    invoiceNotes: row.invoiceNotes,
   };
 }
 
@@ -78,9 +80,9 @@ export async function assertGstin(branchId: string) {
 }
 
 export async function setGstin({ branchId: requested, gstin }: SalesGstinData, actor: Actor) {
-  assertRole(actor, SALES_GSTIN_ROLES, 'Only the Branch Manager or CCO can enter the GSTIN');
+  if (!SALES_GSTIN_ROLES.includes(actor.role)) throw HttpError.forbidden('Only the Branch Manager or CCO can enter the GSTIN');
   const branchId = await workBranch(actor, requested);
-  if (actor.role === ROLES.CCO && !(await needsGstin(branchId))) throw HttpError.forbidden('The GSTIN is already entered. Only the Branch Manager can change it');
+  if (!actor.can.has('settings') && !(await needsGstin(branchId))) throw HttpError.forbidden('The GSTIN is already entered. Only the Branch Manager can change it');
   await prisma.$transaction(async (tx) => {
     await tx.salesBranchSettings.upsert({ where: { branchId }, create: { branchId, gstin }, update: { gstin } });
     await audit(tx, actor, branchId, 'gstin_entered', 'sales_settings', branchId, { gstin });
@@ -112,8 +114,9 @@ export async function getSettings(actor: Actor, requested?: string): Promise<Sal
 }
 
 export async function updateSettings({ updateProducts, ...data }: SalesSettingsUpdate, actor: Actor) {
-  assertRole(actor, [ROLES.SUPER_ADMIN], 'Only the Super Admin can change these settings');
+  if (actor.role !== ROLES.SUPER_ADMIN) throw HttpError.forbidden('Only the Super Admin can change these settings');
   const old = await salesSettings();
+  data.invoiceNotes ??= null;
   return prisma.$transaction(async (tx) => {
     await tx.salesSettings.upsert({ where: { id: 'default' }, create: { id: 'default', ...data }, update: data });
     const productsUpdated: Record<string, number> = {};
@@ -130,7 +133,7 @@ export async function updateSettings({ updateProducts, ...data }: SalesSettingsU
 }
 
 export async function updateBranchSettings({ branchId: requested, ...data }: SalesBranchSettingsData, actor: Actor) {
-  assertRole(actor, SALES_SETTINGS_ROLES);
+  assertCan(actor, 'settings');
   const branchId = await workBranch(actor, requested);
   const branch = await prisma.branch.findUniqueOrThrow({ where: { id: branchId }, select: { code: true, type: true } });
   if (branch.type !== 'CENTRAL_STORE' && !data.gstin) throw HttpError.badRequest('Invalid request', { gstin: ['Enter the GSTIN'] });

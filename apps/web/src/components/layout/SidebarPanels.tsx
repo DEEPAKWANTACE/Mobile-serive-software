@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { ShoppingBag, Wrench } from 'lucide-react';
 import type { Role } from '@msm/shared';
-import { departmentOf, navForRole, navIcon, salesNavForRole, type Department, type NavSection } from './navigation';
+import { useSalesAccess } from '@/features/sales/access';
+import { departmentOf, navForRole, navIcon, salesNavFor, type Department, type NavSection } from './navigation';
 
 const SWIPE_PX = 50;
 
@@ -15,7 +16,8 @@ export function SidebarPanels({ role, newOrders }: { role: Role; newOrders: numb
   const { pathname } = useLocation();
   const current = departmentOf(pathname);
   const service = navForRole(role);
-  const sales = salesNavForRole(role);
+  const { can, isSuperAdmin } = useSalesAccess();
+  const sales = salesNavFor(can, isSuperAdmin);
   const both = service.length > 0 && sales.length > 0;
   const [shown, setShown] = useState<Department>(current);
   useEffect(() => setShown(current), [current, pathname]);

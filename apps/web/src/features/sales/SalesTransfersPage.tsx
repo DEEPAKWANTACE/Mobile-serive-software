@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PackageCheck, Send, Trash2, Undo2 } from 'lucide-react';
-import { SALES_ADJUST_ROLES, type BranchDto, type Paginated, type SalesProductDto, type SalesProductPage, type SalesTransferDto, type SalesUnitDto } from '@msm/shared';
+import { type BranchDto, type Paginated, type SalesProductDto, type SalesProductPage, type SalesTransferDto, type SalesUnitDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { Combobox } from '@/components/ui/Combobox';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -12,20 +12,20 @@ import { Modal } from '@/components/ui/Modal';
 import { MultiSelect } from '@/components/ui/MultiSelect';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Pagination } from '@/components/ui/Pagination';
-import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
 import { useOptions } from '@/lib/crud';
 import { formatDateTime } from '@/lib/format';
+import { useSalesAccess } from './access';
 import { Badge, DateRange, isPhone, Tabs, useSales, useSalesSave } from './common';
 
 const STATUS = [{ value: '', label: 'All' }, { value: 'SENT', label: 'On the way' }, { value: 'RECEIVED', label: 'Received' }, { value: 'CANCELLED', label: 'Called back' }] as const;
 
 /** Sales stock on its way between the Main Store and the branches. */
 export function SalesTransfersPage() {
-  const { user } = useAuth();
+  const { can } = useSalesAccess();
   const { branchId, picker, viewingOther, branchName } = useStoreBranch();
-  const canSend = !!user && SALES_ADJUST_ROLES.includes(user.role) && !!branchId && !viewingOther;
+  const canSend = can.has('sendStock') && !!branchId && !viewingOther;
   const [f, setF] = useState({ search: '', status: '' as (typeof STATUS)[number]['value'], from: '', to: '', page: 1 });
   const set = (patch: Partial<typeof f>) => setF((v) => ({ ...v, page: 1, ...patch }));
   const { data, isLoading } = useSales<Paginated<SalesTransferDto>>('transfers', { ...f, branchId });

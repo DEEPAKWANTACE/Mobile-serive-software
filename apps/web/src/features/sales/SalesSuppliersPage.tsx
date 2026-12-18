@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BookOpen, IndianRupee, Pencil, Plus } from 'lucide-react';
-import { SALES_MONEY_MODES, SALES_STOCK_ROLES, type SalesSupplierDto, type SalesSupplierLedgerDto } from '@msm/shared';
+import { SALES_MONEY_MODES, type SalesSupplierDto, type SalesSupplierLedgerDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Drawer } from '@/components/ui/Drawer';
@@ -11,17 +11,17 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { singleMode, SplitPayment, splitToPayments } from '@/components/ui/SplitPayment';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { useAuth } from '@/features/auth/auth-context';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDateTime } from '@/lib/format';
+import { useSalesAccess } from './access';
 import { Badge, moneyModes, Switch, useSales, useSalesSave } from './common';
 
 type Open = { kind: 'edit' | 'pay' | 'ledger'; supplier: SalesSupplierDto } | { kind: 'new' } | null;
 
 /** Suppliers of the Sales department and what is still to be paid to each. */
 export function SalesSuppliersPage() {
-  const { user } = useAuth();
-  const manages = !!user && SALES_STOCK_ROLES.includes(user.role);
+  const { can } = useSalesAccess();
+  const manages = can.has('suppliers');
   const { data, isLoading } = useSales<SalesSupplierDto[]>('suppliers');
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);

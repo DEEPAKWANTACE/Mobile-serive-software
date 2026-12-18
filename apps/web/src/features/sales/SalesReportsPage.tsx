@@ -8,6 +8,7 @@ import { ExportButtons } from '@/components/ui/ExportButtons';
 import { inputClass } from '@/components/ui/Field';
 import { FilterSelect } from '@/components/ui/Filters';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useSalesAccess } from './access';
 import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { formatCurrency, formatDate, todayIso } from '@/lib/format';
@@ -22,7 +23,8 @@ export function SalesReportsPage() {
   const { user } = useAuth();
   const { branchId, picker, branchName } = useStoreBranch();
   const [params, setParams] = useSearchParams();
-  const allowed = user ? salesReportsFor(user.role) : [];
+  const { can } = useSalesAccess();
+  const allowed = salesReportsFor(can);
   const get = (k: string) => params.get(k) ?? '';
   const key = (allowed.includes(get('report') as SalesReportKey) ? get('report') : allowed[0]) as SalesReportKey;
   const from = get('from') || todayIso();

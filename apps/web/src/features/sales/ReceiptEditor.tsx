@@ -1,8 +1,11 @@
 import { Plus, X } from 'lucide-react';
 import { isValidImei, roundMoney, SALES_PAY_MODE_LABELS, SALES_PAY_MODES, type SalesInvoiceInput, type SalesPayMode } from '@msm/shared';
 import { Field, inputClass } from '@/components/ui/Field';
+import { SuggestInput } from '@/components/ui/SuggestInput';
 import { ImeiInput } from '@/features/jobs/ImeiInput';
 import { formatCurrency } from '@/lib/format';
+import { useSalesOptions } from './access';
+import { useSalesSettings } from './common';
 
 export type ReceiptRow = { mode: SalesPayMode; amount: string; reference: string; brand: string; model: string; imei1: string; imei2: string };
 export type Credit = { returnNumber: string; left: number };
@@ -36,6 +39,8 @@ const REFERENCE: Partial<Record<SalesPayMode, string>> = { UPI: 'UPI ref. (optio
 
 /** Money received on a bill, split over any modes: cash, UPI, card, finance, an old phone, or credit from a return. */
 export function ReceiptEditor({ rows, onChange, due, credits = [] }: { rows: ReceiptRow[]; onChange: (rows: ReceiptRow[]) => void; due: number; credits?: Credit[] }) {
+  const options = useSalesOptions();
+  const off = useSalesSettings().data?.payModesOff ?? [];
   const set = (i: number, patch: Partial<ReceiptRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const left = roundMoney(due - receiptTotal(rows));
   const unused = credits.filter((c) => !rows.some((r) => r.mode === 'CREDIT_NOTE' && r.reference === c.returnNumber));
@@ -52,10 +57,11 @@ export function ReceiptEditor({ rows, onChange, due, credits = [] }: { rows: Rec
         <div key={i} className={r.mode === 'EXCHANGE' ? 'space-y-2 rounded-md border border-slate-200 p-2' : ''}>
           <div className="flex flex-wrap items-center gap-2">
             <select value={r.mode} onChange={(e) => set(i, { mode: e.target.value as SalesPayMode, reference: '' })} aria-label="Payment mode" className={`${inputClass} w-36!`}>
-              {SALES_PAY_MODES.map((m) => <option key={m} value={m}>{SALES_PAY_MODE_LABELS[m]}</option>)}
+              {SALES_PAY_MODES.filter((m) => m === r.mode || !off.some((x) => x === m)).map((m) => <option key={m} value={m}>{SALES_PAY_MODE_LABELS[m]}</option>)}
             </select>
             <input value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} inputMode="decimal" placeholder="₹ Amount" aria-label="Amount received" className={`${inputClass} w-28!`} />
-            {REFERENCE[r.mode] && <input value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} maxLength={60} placeholder={REFERENCE[r.mode]} aria-label="Reference" className={`${inputClass} w-44!`} />}
+            {r.mode === 'EMI' && <div className="w-56"><SuggestInput value={r.reference} onChange={(reference) => set(i, { reference: reference.slice(0, 60) })} options={options('FINANCE')} placeholder={REFERENCE.EMI} aria-label="Reference" /></div>}
+            {r.mode !== 'EMI' && REFERENCE[r.mode] && <input value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} maxLength={60} placeholder={REFERENCE[r.mode]} aria-label="Reference" className={`${inputClass} w-44!`} />}
             {rows.length > 1 && (
               <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove this payment" title="Remove" className="grid size-8 place-items-center rounded-full text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-90">
                 <X className="size-4" />
@@ -64,8 +70,8 @@ export function ReceiptEditor({ rows, onChange, due, credits = [] }: { rows: Rec
           </div>
           {r.mode === 'EXCHANGE' && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Field label="Old phone brand" required><input value={r.brand} onChange={(e) => set(i, { brand: e.target.value })} maxLength={60} className={inputClass} placeholder="e.g. Vivo" /></Field>
-              <Field label="Model" required><input value={r.model} onChange={(e) => set(i, { model: e.target.value })} maxLength={80} className={inputClass} placeholder="e.g. Y15" /></Field>
+              <Field label="Old phone brand" required><SuggestInput value={r.brand} onChange={(brand) => set(i, { brand: brand.slice(0, 60) })} options={options('BRAND')} placeholder="e.g. Vivo" /></Field>
+              <Field label="Model" required><SuggestInput value={r.model} onChange={(model) => set(i, { model: model.slice(0, 80) })} options={options('MODEL', r.brand)} placeholder="e.g. Y15" /></Field>
               <Field label="IMEI" required><ImeiInput value={r.imei1} onChange={(e) => set(i, { imei1: e.target.value })} invalid={!!r.imei1 && !isValidImei(r.imei1)} /></Field>
               <Field label="Second IMEI"><ImeiInput value={r.imei2} onChange={(e) => set(i, { imei2: e.target.value })} invalid={!!r.imei2 && !isValidImei(r.imei2)} /></Field>
               <p className="text-xs text-slate-500 sm:col-span-2">The old phone goes into second-hand stock of this branch at this value.</p>
@@ -75,7 +81,7 @@ export function ReceiptEditor({ rows, onChange, due, credits = [] }: { rows: Rec
       ))}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {rows.length < 8 && (
-          <button type="button" onClick={() => onChange([...rows, receiptRow(rows.some((r) => r.mode === 'UPI') ? 'CASH' : 'UPI', left > 0 ? String(left) : '')])} className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline">
+          <button type="button" onClick={() => onChange([...rows, receiptRow(rows.some((r) => r.mode === 'UPI') || off.includes('UPI') ? 'CASH' : 'UPI', left > 0 ? String(left) : '')])} className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline">
             <Plus className="size-3.5" /> Split payment
           </button>
         )}

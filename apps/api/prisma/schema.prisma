@@ -2227,8 +2227,28 @@ model SalesSettings {
   taxInclusive     Boolean @default(true) @map("tax_inclusive")
   /// { MOBILE | ACCESSORY | OTHER: { gstRate, hsnCode, warranty, warrantyTerms } }
   categoryDefaults Json    @map("category_defaults")
+  /// Payment modes not offered on bills.
+  payModesOff      String[] @default([]) @map("pay_modes_off")
+  /// Bottom notes of invoices for branches without their own terms.
+  invoiceNotes     String? @map("invoice_notes")
+  /// Sales Role Settings: { roles: { [role]: permission[] }, known: permission[] }. Null = built-in defaults.
+  access           Json?
 
   @@map("sales_settings")
+}
+
+/// One choice in a Sales dropdown (Sales Masters). Records keep the text, not a link.
+model SalesOption {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  /// BRAND, MODEL, COLOUR, WARRANTY, BOX_CONTENT, FINANCE, EXPENSE, RETURN_REASON, CANCEL_REASON, STOCK_REASON
+  type     String
+  /// Brand of a MODEL, else empty.
+  parent   String  @default("")
+  name     String
+  isActive Boolean @default(true) @map("is_active")
+
+  @@unique([type, parent, name])
+  @@map("sales_options")
 }
 
 /// Printed on the branch's sales invoices; blank fields fall back to Shop Settings.
