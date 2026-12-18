@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { SALES_MONEY_MODES, SALES_PAY_MODE_LABELS, SALES_REFUND_MODES, type SalesCategory, type SalesSettingsDto } from '@msm/shared';
+import { SALES_MONEY_MODES, SALES_PAY_MODE_LABELS, SALES_REFUND_MODES, tracksImei, type SalesCategory, type SalesCategoryDto, type SalesSettingsDto } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { inputClass } from '@/components/ui/Field';
 import { SuggestInput, type Suggestion } from '@/components/ui/SuggestInput';
@@ -48,6 +48,14 @@ export function useSalesSave<TInput = void, TResult = unknown>(run: (input: TInp
 }
 
 export const useSalesSettings = (branchId?: string) => useSales<SalesSettingsDto>('settings', { branchId });
+
+/** Product categories from Sales Masters: `active` for choosing, `nameOf` for showing any of them. */
+export function useSalesCategories() {
+  const { data, isLoading } = useSales<SalesCategoryDto[]>('categories');
+  const all = data ?? [];
+  const active = all.filter((c) => c.isActive);
+  return { all, active, options: active.map((c) => ({ value: c.key, label: c.name })), nameOf: (key: SalesCategory) => all.find((c) => c.key === key)?.name ?? '', isLoading };
+}
 
 export const moneyModes = SALES_MONEY_MODES.map((m) => ({ value: m, label: SALES_PAY_MODE_LABELS[m] }));
 export const refundModes = SALES_REFUND_MODES.map((m) => ({ value: m, label: m === 'EMI' ? 'Finance company' : SALES_PAY_MODE_LABELS[m] }));
@@ -138,5 +146,5 @@ export const FieldError = ({ children }: { children?: ReactNode }) => (children 
 
 /** "Vivo Y20 · Black" style second line of a product. */
 export const productInfo = (p: { brand?: string | null; model?: string | null; color?: string | null; subcategory?: { name: string } | null }) => [p.subcategory?.name, p.brand, p.model, p.color].filter(Boolean).join(' · ');
-export const isPhone = (p: { category: SalesCategory }) => p.category === 'MOBILE';
+export const isPhone = (p: { category: SalesCategory }) => tracksImei(p.category);
 export const NeedBranch = () => <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Select a branch above to continue.</p>;

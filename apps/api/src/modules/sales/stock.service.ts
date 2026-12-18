@@ -1,4 +1,5 @@
 import {
+  tracksImei,
   ROLES,
   type Paginated,
   type SalesAdjustData,
@@ -77,7 +78,7 @@ export async function adjust(data: SalesAdjustData, actor: Actor) {
   const branchId = await workBranch(actor, data.branchId);
   const product = await prisma.salesProduct.findUnique({ where: { id: data.productId }, select: { id: true, code: true, name: true, category: true, latestCost: true, averageCost: true } });
   if (!product) throw HttpError.badRequest('Invalid request', { productId: ['Select a product'] });
-  const isMobile = product.category === 'MOBILE';
+  const isMobile = tracksImei(product.category);
   const adding = data.quantity > 0;
   if (isMobile && adding && data.phones.length !== data.quantity) throw HttpError.badRequest('Invalid request', { phones: [`Enter the IMEI of all ${data.quantity} phones`] });
   if (isMobile && !adding && data.unitIds.length !== -data.quantity) throw HttpError.badRequest('Invalid request', { unitIds: ['Tick the phones to remove'] });
@@ -211,7 +212,7 @@ export async function sendTransfer(data: SalesTransferData, actor: Actor) {
       const p = products.get(l.productId);
       if (!p) throw HttpError.badRequest('A selected product no longer exists');
       let imeis: string[] = [];
-      if (p.category === 'MOBILE') {
+      if (tracksImei(p.category)) {
         if (new Set(l.unitIds).size !== l.quantity) throw HttpError.badRequest(`Select the IMEI of every ${p.name}`);
         const where = { id: { in: l.unitIds }, productId: p.id, branchId: fromBranchId, status: 'IN_STOCK' as const };
         imeis = (await tx.salesUnit.findMany({ where, select: { imei1: true } })).map((u) => u.imei1);
@@ -219,7 +220,7 @@ export async function sendTransfer(data: SalesTransferData, actor: Actor) {
         if (count !== l.quantity) throw HttpError.conflict(`A selected ${p.name} is no longer in stock. Refresh and try again.`);
       }
       await moveStock(tx, { productId: p.id, branchId: fromBranchId, type: 'TRANSFER_OUT', quantity: -l.quantity, imeis, reference: transferNumber, note: `To ${to.name}`, actorId: actor.sub });
-      created.push({ product: { connect: { id: p.id } }, quantity: l.quantity, unitIds: p.category === 'MOBILE' ? l.unitIds : [], imeis });
+      created.push({ product: { connect: { id: p.id } }, quantity: l.quantity, unitIds: tracksImei(p.category) ? l.unitIds : [], imeis });
     }
     const row = await tx.salesTransfer.create({ data: { transferNumber, fromBranchId, toBranchId: data.toBranchId, note: data.note ?? null, sentById: actor.sub, lines: { create: created } }, select: { id: true } });
     await audit(tx, actor, fromBranchId, 'stock_sent', 'sales_transfer', row.id, { transferNumber, to: to.name, pieces: lines.reduce((s, l) => s + l.quantity, 0) });

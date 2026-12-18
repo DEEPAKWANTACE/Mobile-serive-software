@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { FileSpreadsheet, History, IndianRupee, PackagePlus, Pencil, Plus, Power, SlidersHorizontal } from 'lucide-react';
 import {
-  SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_CONDITION_LABELS, SALES_CONDITIONS,
+  SALES_CONDITION_LABELS, SALES_CONDITIONS,
   type SalesCategory, type SalesProductDto, type SalesProductPage, type SalesSubcategoryDto, type SalesUnitDto,
 } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
@@ -22,7 +22,7 @@ import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { api } from '@/lib/api-client';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { useSalesAccess, useSalesOptions } from './access';
-import { Badge, FieldError, isPhone, productInfo, StockCount, Switch, Tabs, useSales, useSalesSave } from './common';
+import { Badge, FieldError, isPhone, productInfo, StockCount, Switch, Tabs, useSales, useSalesCategories, useSalesSave } from './common';
 import { ImportStockForm } from './ImportStockForm';
 import { PhonesInput, readPhones } from './PhonesInput';
 import { ProductForm } from './ProductForm';
@@ -73,6 +73,7 @@ export function SalesStockPage() {
 }
 
 function Products({ branchId, place, manages, adjusts, open }: { branchId: string; place: string; manages: boolean; adjusts: boolean; open: (d: Dialog) => void }) {
+  const categories = useSalesCategories();
   const [f, setF] = useState({ search: '', category: '', subcategoryId: '', condition: '', stock: '', isActive: 'true', page: 1 });
   const set = (patch: Partial<typeof f>) => setF((v) => ({ ...v, page: 1, ...patch }));
   const { data, isLoading } = useSales<SalesProductPage>('products', { ...f, branchId });
@@ -82,7 +83,7 @@ function Products({ branchId, place, manages, adjusts, open }: { branchId: strin
 
   const columns: Column<SalesProductDto>[] = [
     { header: 'Part code', cell: (p) => <span className="font-mono text-xs font-semibold whitespace-nowrap">{p.code}</span> },
-    { header: 'Product', cell: (p) => <><span className="font-medium">{p.name}</span> {p.condition === 'USED' && <Badge tone="blue">Second-hand</Badge>}{!p.isActive && <StatusBadge active={false} />}<div className="text-xs text-slate-500">{[SALES_CATEGORY_LABELS[p.category], productInfo(p)].filter(Boolean).join(' · ')}</div></> },
+    { header: 'Product', cell: (p) => <><span className="font-medium">{p.name}</span> {p.condition === 'USED' && <Badge tone="blue">Second-hand</Badge>}{!p.isActive && <StatusBadge active={false} />}<div className="text-xs text-slate-500">{[categories.nameOf(p.category), productInfo(p)].filter(Boolean).join(' · ')}</div></> },
     { header: 'Stock', cell: (p) => <StockCount stock={p.stock} low={p.reorderLevel} /> },
     ...(showCost ? [{ header: 'Purchase rate', className: 'text-right', cell: (p: SalesProductDto) => (p.cost ? formatCurrency(p.cost) : '—') }] : []),
     { header: 'Selling rate', className: 'text-right', cell: (p) => <>{p.sellingPrice ? formatCurrency(p.sellingPrice) : '—'}<div className="text-xs text-slate-500">GST {p.gstRate}% {p.taxInclusive ? 'incl.' : 'extra'}</div></> },
@@ -105,7 +106,7 @@ function Products({ branchId, place, manages, adjusts, open }: { branchId: strin
     <>
       <FilterBar>
         <SearchInput onSearch={(search) => search !== f.search && set({ search })} placeholder="Part code, name, brand, model or IMEI" className="w-72!" />
-        <FilterSelect value={f.category} onChange={(category) => set({ category, subcategoryId: '' })} placeholder="All categories" options={SALES_CATEGORIES.map((c) => ({ value: c, label: SALES_CATEGORY_LABELS[c] }))} />
+        <FilterSelect value={f.category} onChange={(category) => set({ category, subcategoryId: '' })} placeholder="All categories" options={categories.options} />
         <FilterSelect value={f.subcategoryId} onChange={(subcategoryId) => set({ subcategoryId })} placeholder="All subcategories" options={(subcategories ?? []).filter((s) => !f.category || s.category === f.category).map((s) => ({ value: s.id, label: s.name }))} />
         <FilterSelect value={f.condition} onChange={(condition) => set({ condition })} placeholder="New and second-hand" options={SALES_CONDITIONS.map((c) => ({ value: c, label: SALES_CONDITION_LABELS[c] }))} />
         <FilterSelect value={f.stock} onChange={(stock) => set({ stock })} placeholder="Any stock" options={[{ value: 'IN', label: 'In stock' }, { value: 'LOW', label: 'Low or out' }, { value: 'OUT', label: 'Out of stock' }]} />
@@ -117,7 +118,7 @@ function Products({ branchId, place, manages, adjusts, open }: { branchId: strin
           <ExportButtons
             title="Sales Stock" subtitle={place}
             headers={['Part code', 'Product', 'Category', 'Subcategory', 'Brand', 'Model', 'Stock', 'Selling rate']}
-            rows={data.items.map((p) => [p.code, p.name, SALES_CATEGORY_LABELS[p.category], p.subcategory?.name, p.brand, p.model, p.stock, p.sellingPrice])}
+            rows={data.items.map((p) => [p.code, p.name, categories.nameOf(p.category), p.subcategory?.name, p.brand, p.model, p.stock, p.sellingPrice])}
           />
         </div>
       )}
@@ -211,9 +212,10 @@ function PriceForm({ unit, onDone }: { unit: SalesUnitDto; onDone: () => void })
 
 export function Subcategories({ manages }: { manages: boolean }) {
   const { data, isLoading } = useSales<SalesSubcategoryDto[]>('subcategories');
+  const categories = useSalesCategories();
   const [editing, setEditing] = useState<SalesSubcategoryDto | 'new' | null>(null);
   const columns: Column<SalesSubcategoryDto>[] = [
-    { header: 'Category', cell: (s) => SALES_CATEGORY_LABELS[s.category] },
+    { header: 'Category', cell: (s) => categories.nameOf(s.category) },
     { header: 'Subcategory', cell: (s) => <span className="font-medium">{s.name}</span> },
     { header: 'Products', cell: (s) => s.productCount },
     { header: 'Status', cell: (s) => <StatusBadge active={s.isActive} /> },
@@ -229,12 +231,13 @@ export function Subcategories({ manages }: { manages: boolean }) {
 }
 
 function SubcategoryForm({ row, onDone }: { row?: SalesSubcategoryDto; onDone: () => void }) {
+  const categories = useSalesCategories();
   const [v, setV] = useState({ category: row?.category ?? ('MOBILE' as SalesCategory), name: row?.name ?? '', isActive: row?.isActive ?? true });
   const { save, saving, errors } = useSalesSave(() => (row ? api.patch(`/sales/subcategories/${row.id}`, { name: v.name, isActive: v.isActive }) : api.post('/sales/subcategories', { category: v.category, name: v.name })), { success: 'Saved', onDone, fields: ['name', 'category'] });
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="space-y-4">
       <Field label="Category">
-        <select value={v.category} disabled={!!row} onChange={(e) => setV({ ...v, category: e.target.value as SalesCategory })} className={inputClass}>{SALES_CATEGORIES.map((c) => <option key={c} value={c}>{SALES_CATEGORY_LABELS[c]}</option>)}</select>
+        <select value={v.category} disabled={!!row} onChange={(e) => setV({ ...v, category: e.target.value as SalesCategory })} className={inputClass}>{categories.all.filter((c) => c.isActive || c.key === v.category).map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select>
       </Field>
       <Field label="Name" required error={errors.name}><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={60} data-autofocus className={inputClass} /></Field>
       {row && <Switch checked={v.isActive} onChange={(isActive) => setV({ ...v, isActive })} label="Can be chosen for products" />}

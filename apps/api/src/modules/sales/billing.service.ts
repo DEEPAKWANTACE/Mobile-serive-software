@@ -1,4 +1,5 @@
 import {
+  tracksImei,
   roundMoney,
   SALES_PAY_MODE_LABELS,
   salesLineAmounts,
@@ -7,7 +8,6 @@ import {
   type SalesBillingProduct,
   type SalesBillingSearch,
   type SalesCancelData,
-  type SalesCategory,
   type SalesInvoiceData,
   type SalesInvoiceDto,
   type SalesInvoiceListItem,
@@ -142,7 +142,7 @@ export async function createInvoice(data: SalesInvoiceData, actor: Actor) {
     const p = products.find((x) => x.id === i.productId);
     if (!p?.isActive) throw HttpError.badRequest('A product on the bill no longer exists or is switched off');
     const unit = units.find((u) => u.id === i.unitId);
-    if (p.category === 'MOBILE') {
+    if (tracksImei(p.category)) {
       if (!unit) throw HttpError.badRequest(`Select the IMEI of ${label(p)}`);
       if (i.quantity !== 1) throw HttpError.badRequest(`Add each ${p.name} on its own line with its IMEI`);
       if (unit.productId !== p.id || unit.branchId !== branchId || unit.status !== 'IN_STOCK') throw HttpError.conflict(`IMEI ${unit.imei1} is not in stock at this branch`);
@@ -160,7 +160,7 @@ export async function createInvoice(data: SalesInvoiceData, actor: Actor) {
     }
     return {
       productId: p.id, unitId: unit?.id ?? null, category: p.category, subcategory: p.subcategory?.name ?? null, code: p.code, name: p.name, brand: p.brand, model: p.model,
-      condition: p.condition, imei1: unit?.imei1 ?? null, imei2: unit?.imei2 ?? null, serialNumber: p.category === 'MOBILE' ? null : (i.serialNumber ?? null), hsnCode: p.hsnCode,
+      condition: p.condition, imei1: unit?.imei1 ?? null, imei2: unit?.imei2 ?? null, serialNumber: tracksImei(p.category) ? null : (i.serialNumber ?? null), hsnCode: p.hsnCode,
       gstRate: data.isGst ? p.gstRate.toNumber() : 0, quantity: i.quantity, rate: i.rate, discount: i.discount, taxable: amounts.taxable, gstAmount: amounts.gst, amount: amounts.amount,
       unitCost: unit ? unit.cost.toNumber() : pieceCost(p, settings.costMethod), warranty: i.warranty === undefined ? p.warranty : i.warranty, sortOrder, gross: amounts.gross,
     };
@@ -288,7 +288,7 @@ export async function getInvoice(id: string, actor: Actor): Promise<SalesInvoice
       gstRate: l.gstRate.toNumber(), quantity: l.quantity, rate: l.rate.toNumber(), discount: l.discount.toNumber(), taxable: l.taxable.toNumber(), gstAmount: l.gstAmount.toNumber(),
       amount: l.amount.toNumber(), warranty: l.warranty, returnedQty: l.returnedQty,
     })),
-    warrantyTerms: (Object.entries(settings.categoryDefaults) as [SalesCategory, { warrantyTerms?: string | null }][]).flatMap(([category, d]) => (d.warrantyTerms && withWarranty.has(category) ? [{ category, terms: d.warrantyTerms }] : [])),
+    warrantyTerms: Object.entries(settings.categoryDefaults).flatMap(([category, d]) => (d.warrantyTerms && withWarranty.has(category) ? [{ category, terms: d.warrantyTerms }] : [])),
     notes: settings.invoiceNotes ?? null,
     payments: inv.payments.map((p) => ({
       id: p.id, kind: p.kind, mode: p.mode, amount: p.amount.toNumber(), reference: p.reference, at: p.createdAt.toISOString(), by: p.receivedBy.name,

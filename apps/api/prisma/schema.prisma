@@ -1716,10 +1716,17 @@ model StockAdjustmentRequest {
 // Own products, stock, purchases, invoices, money and settings. Nothing here refers to a Service table other than
 // the shared branches and users, and no Service table refers to these.
 
-enum SalesCategory {
-  MOBILE
-  ACCESSORY
-  OTHER
+/// Product category. The key never changes and tells how stock is kept: MOBILE and IMEI-… by IMEI, others by quantity.
+model SalesCategory {
+  key       String  @id
+  name      String  @unique
+  sortOrder Int     @map("sort_order")
+  isActive  Boolean @default(true) @map("is_active")
+
+  products      SalesProduct[]
+  subcategories SalesSubcategory[]
+
+  @@map("sales_categories")
 }
 
 enum SalesCondition {
@@ -1775,11 +1782,12 @@ enum SalesTransferStatus {
 
 model SalesSubcategory {
   id       String        @id @default(uuid(7)) @db.Uuid
-  category SalesCategory
+  category String
   name     String
   isActive Boolean       @default(true) @map("is_active")
 
-  products SalesProduct[]
+  categoryRow SalesCategory  @relation(fields: [category], references: [key])
+  products    SalesProduct[]
 
   @@unique([category, name])
   @@map("sales_subcategories")
@@ -1790,7 +1798,7 @@ model SalesProduct {
   /// Part Code, stored in capitals.
   code          String         @unique
   name          String
-  category      SalesCategory
+  category      String
   subcategoryId String?        @map("subcategory_id") @db.Uuid
   brand         String?
   model         String?
@@ -1810,6 +1818,7 @@ model SalesProduct {
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
 
+  categoryRow   SalesCategory       @relation(fields: [category], references: [key])
   subcategory   SalesSubcategory?   @relation(fields: [subcategoryId], references: [id])
   stocks        SalesStock[]
   units         SalesUnit[]
@@ -2065,7 +2074,7 @@ model SalesInvoiceLine {
   productId    String         @map("product_id") @db.Uuid
   unitId       String?        @map("unit_id") @db.Uuid
   // What was sold, as it was on the day of sale.
-  category     SalesCategory
+  category     String
   subcategory  String?
   code         String
   name         String

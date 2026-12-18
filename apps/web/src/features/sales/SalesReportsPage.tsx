@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router';
 import {
-  SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_CONDITION_LABELS, SALES_CONDITIONS, SALES_PAY_MODE_LABELS, SALES_PAY_MODES, SALES_REPORTS, salesReportsFor,
+  SALES_CONDITION_LABELS, SALES_CONDITIONS, SALES_PAY_MODE_LABELS, SALES_PAY_MODES, SALES_REPORTS, salesReportsFor,
   type SalesReportColumn, type SalesReportDto, type SalesReportKey, type SalesSubcategoryDto, type SalesProductPage,
 } from '@msm/shared';
 import { Combobox } from '@/components/ui/Combobox';
@@ -12,7 +12,7 @@ import { useSalesAccess } from './access';
 import { useAuth } from '@/features/auth/auth-context';
 import { useStoreBranch } from '@/features/inventory/useStoreBranch';
 import { formatCurrency, formatDate, todayIso } from '@/lib/format';
-import { DateRange, useSales } from './common';
+import { DateRange, useSales, useSalesCategories } from './common';
 
 const isNumber = (c: SalesReportColumn) => c.type !== 'text' && c.type !== 'date';
 const show = (c: SalesReportColumn, v: string | number | null | undefined) =>
@@ -24,6 +24,7 @@ export function SalesReportsPage() {
   const { branchId, picker, branchName } = useStoreBranch();
   const [params, setParams] = useSearchParams();
   const { can } = useSalesAccess();
+  const categories = useSalesCategories();
   const allowed = salesReportsFor(can);
   const get = (k: string) => params.get(k) ?? '';
   const key = (allowed.includes(get('report') as SalesReportKey) ? get('report') : allowed[0]) as SalesReportKey;
@@ -51,7 +52,7 @@ export function SalesReportsPage() {
           <DateRange from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <FilterSelect value={filters.category} onChange={(category) => set({ category, subcategoryId: '' })} placeholder="All categories" options={SALES_CATEGORIES.map((c) => ({ value: c, label: SALES_CATEGORY_LABELS[c] }))} />
+          <FilterSelect value={filters.category} onChange={(category) => set({ category, subcategoryId: '' })} placeholder="All categories" options={categories.options} />
           <FilterSelect value={filters.subcategoryId} onChange={(subcategoryId) => set({ subcategoryId })} placeholder="All subcategories" options={(subcategories ?? []).filter((s) => !filters.category || s.category === filters.category).map((s) => ({ value: s.id, label: s.name }))} />
           <div className="w-64"><Combobox value={filters.productId} onChange={(productId) => set({ productId })} placeholder="All products" options={[{ value: '', label: 'All products' }, ...(products?.items ?? []).map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))]} /></div>
           <FilterSelect value={filters.brand} onChange={(brand) => set({ brand })} placeholder="All brands" options={(names?.brands ?? []).map((b) => ({ value: b, label: b }))} />

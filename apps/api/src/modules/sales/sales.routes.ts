@@ -10,6 +10,8 @@ import {
   salesBranchSettingsSchema,
   salesCancelSchema,
   salesCashQuerySchema,
+  salesCategoryCreateSchema,
+  salesCategoryUpdateSchema,
   salesClosingSchema,
   salesCollectSchema,
   salesExpenseSchema,
@@ -49,6 +51,7 @@ import * as access from './access.service.ts';
 import * as billing from './billing.service.ts';
 import * as cash from './cash.service.ts';
 import type { Actor } from './core.ts';
+import * as categories from './categories.service.ts';
 import * as options from './options.service.ts';
 import * as products from './products.service.ts';
 import * as purchases from './purchase.service.ts';
@@ -72,7 +75,7 @@ const need =
   };
 /** Until the branch's GSTIN is entered, only the settings can be changed. The Super Admin names the branch in the request. */
 salesRoutes.use(async (req, _res, next) => {
-  if (req.method !== 'GET' && !/^\/(settings|access|options)/.test(req.path)) {
+  if (req.method !== 'GET' && !/^\/(settings|access|options|categories)/.test(req.path)) {
     const branchId = actorOf(req).branchId ?? z.uuid().safeParse(req.body?.branchId ?? req.body?.fromBranchId).data;
     if (branchId) await settings.assertGstin(branchId);
   }
@@ -158,6 +161,12 @@ salesRoutes.get('/branches', run(({ actor }) => reports.branchOverview(actor)));
 salesRoutes.get('/access', run(async ({ actor }) => ({ can: [...actor.can] })));
 salesRoutes.get('/access/roles', run(({ actor }) => access.getAccess(actor)));
 salesRoutes.put('/access/roles', validate({ body: salesAccessSchema }), run(({ body, actor }) => access.updateAccess(body, actor)));
+const categoryParam = { params: z.object({ key: z.string().max(40) }) };
+const keyOf = (req: Request) => req.params.key as string;
+salesRoutes.get('/categories', run(() => categories.listCategories()));
+salesRoutes.post('/categories', need('masters'), validate({ body: salesCategoryCreateSchema }), run(({ body, actor }) => categories.createCategory(body, actor), 201));
+salesRoutes.patch('/categories/:key', need('masters'), validate({ ...categoryParam, body: salesCategoryUpdateSchema }), run(({ req, body, actor }) => categories.updateCategory(keyOf(req), body, actor)));
+salesRoutes.delete('/categories/:key', need('masters'), validate(categoryParam), run(({ req, actor }) => categories.deleteCategory(keyOf(req), actor)));
 salesRoutes.get('/options', run(() => options.listOptions()));
 salesRoutes.post('/options', need('masters'), validate({ body: salesOptionCreateSchema }), run(({ body, actor }) => options.createOption(body, actor), 201));
 salesRoutes.patch('/options/:id', need('masters'), validate({ ...id, body: salesOptionUpdateSchema }), run(({ id, body, actor }) => options.updateOption(id, body, actor)));

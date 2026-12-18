@@ -13,9 +13,17 @@ import { GSTIN_PATTERN } from './settings.js';
 
 // ─── Lists ──────────────────────────────────────────────────────────────────
 
-export const SALES_CATEGORIES = ['MOBILE', 'ACCESSORY', 'OTHER'] as const;
-export type SalesCategory = (typeof SALES_CATEGORIES)[number];
-export const SALES_CATEGORY_LABELS: Record<SalesCategory, string> = { MOBILE: 'Mobile', ACCESSORY: 'Accessories', OTHER: 'Other' };
+/**
+ * Key of a category (Sales Masters). It never changes and says how stock is kept, so every screen and service can tell
+ * without a lookup: MOBILE and IMEI-… are tracked piece by piece, all others are counted.
+ */
+export type SalesCategory = string;
+export const IMEI_CATEGORY_PREFIX = 'IMEI-';
+export const QUANTITY_CATEGORY_PREFIX = 'QTY-';
+export const tracksImei = (category: SalesCategory) => category === 'MOBILE' || category.startsWith(IMEI_CATEGORY_PREFIX);
+export const BUILT_IN_CATEGORIES: readonly SalesCategory[] = ['MOBILE', 'ACCESSORY', 'OTHER'];
+const categoryKey = z.string('Select a category').trim().min(1, 'Select a category').max(40);
+export type SalesCategoryDto = { key: SalesCategory; name: string; isActive: boolean; imei: boolean; products: number; hasStock: boolean; canDelete: boolean };
 
 export const SALES_CONDITIONS = ['NEW', 'USED'] as const;
 export type SalesCondition = (typeof SALES_CONDITIONS)[number];
@@ -94,14 +102,14 @@ export type SalesRefundSplit = z.output<typeof refundSplitSchema>;
 
 // ─── Products ───────────────────────────────────────────────────────────────
 
-export const salesSubcategorySchema = z.object({ category: z.enum(SALES_CATEGORIES), name: z.string().trim().min(2, 'Enter a name').max(60) });
+export const salesSubcategorySchema = z.object({ category: categoryKey, name: z.string().trim().min(2, 'Enter a name').max(60) });
 export const salesSubcategoryUpdateSchema = z.object({ name: z.string().trim().min(2, 'Enter a name').max(60), isActive: z.boolean() }).partial();
 export type SalesSubcategoryDto = { id: string; category: SalesCategory; name: string; isActive: boolean; productCount: number };
 
 const partCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._/-]{0,29}$/, 'Letters, digits and . _ / - only (max 30)');
 const productFields = {
   name: z.string().trim().min(2, 'Enter the product name').max(120),
-  category: z.enum(SALES_CATEGORIES, 'Select a category'),
+  category: categoryKey,
   subcategoryId: z.uuid().nullish(),
   brand: optionalText(60),
   model: optionalText(80),
@@ -125,7 +133,7 @@ export type SalesProductUpdateData = z.output<typeof salesProductUpdateSchema>;
 
 export const salesProductQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  category: z.enum(SALES_CATEGORIES).optional(),
+  category: categoryKey.optional(),
   subcategoryId: z.uuid().optional(),
   condition: z.enum(SALES_CONDITIONS).optional(),
   isActive: queryBoolean,
@@ -256,7 +264,8 @@ export const salesReasonSchema = z.object({ reason: z.string().trim().min(3, 'En
 export const salesImportRowSchema = z.object({
   code: partCode,
   name: optionalText(120),
-  category: z.enum(SALES_CATEGORIES).nullish(),
+  /** Name or key. */
+  category: optionalText(60),
   subcategory: optionalText(60),
   brand: optionalText(60),
   model: optionalText(80),
@@ -336,7 +345,7 @@ export type SalesLedgerRow = {
 export type SalesBillingProduct = SalesProductDto & { phones: { id: string; imei1: string; imei2: string | null; sellingPrice: number }[] };
 export const salesBillingSearchSchema = z.object({
   branchId: z.uuid().optional(),
-  category: z.enum(SALES_CATEGORIES).optional(),
+  category: categoryKey.optional(),
   search: z.string().trim().max(100).default(''),
 });
 export type SalesBillingSearch = z.output<typeof salesBillingSearchSchema>;
@@ -494,10 +503,18 @@ export type SalesClosingData = z.output<typeof salesClosingSchema>;
 // A cleared box is an error, not 0%.
 const categoryDefault = z.object({ gstRate: z.preprocess((v) => (v === '' || v === null ? undefined : v), percent), hsnCode: hsn, warranty: optionalText(60), warrantyTerms: optionalText(1000) });
 export type SalesCategoryDefault = z.output<typeof categoryDefault>;
+/** For a category without saved defaults. */
+export const BLANK_CATEGORY_DEFAULT: SalesCategoryDefault = { gstRate: 18, hsnCode: null, warranty: null, warrantyTerms: null };
+const categoryName = z.string().trim().min(2, 'Enter a name').max(40);
+export const salesCategoryCreateSchema = categoryDefault.omit({ warrantyTerms: true }).extend({ name: categoryName, imei: z.boolean() });
+export type SalesCategoryCreate = z.output<typeof salesCategoryCreateSchema>;
+export const salesCategoryUpdateSchema = z.object({ name: categoryName, isActive: z.boolean() }).partial();
+export type SalesCategoryUpdate = z.output<typeof salesCategoryUpdateSchema>;
 export const salesSettingsSchema = z.object({
   costMethod: z.enum(['LATEST', 'AVERAGE']),
   taxInclusive: z.boolean(),
-  categoryDefaults: z.object({ MOBILE: categoryDefault, ACCESSORY: categoryDefault, OTHER: categoryDefault }),
+  /** By category key. */
+  categoryDefaults: z.record(z.string().max(40), categoryDefault),
   /** Payment modes not offered on bills. Cash always is, and credit given on a return must stay usable. */
   payModesOff: z.array(z.enum(SALES_OPTIONAL_PAY_MODES)).default([]),
   /** Notes at the bottom of invoices of branches without their own terms, one per line. */
@@ -505,7 +522,7 @@ export const salesSettingsSchema = z.object({
 });
 export type SalesSettingsData = z.output<typeof salesSettingsSchema>;
 /** `updateProducts`: categories whose products still on the old GST % move to the new one. */
-export const salesSettingsUpdateSchema = salesSettingsSchema.extend({ updateProducts: z.array(z.enum(SALES_CATEGORIES)).default([]) });
+export const salesSettingsUpdateSchema = salesSettingsSchema.extend({ updateProducts: z.array(categoryKey).default([]) });
 export type SalesSettingsUpdate = z.output<typeof salesSettingsUpdateSchema>;
 export const salesGstinSchema = z.object({ branchId: z.uuid().nullish(), gstin: gstin.refine((v): v is string => !!v, 'Enter the GSTIN') });
 export type SalesGstinData = z.output<typeof salesGstinSchema>;
@@ -559,7 +576,7 @@ export const salesReportQuerySchema = z.object({
   from: businessDate,
   to: businessDate,
   branchId: z.uuid().optional(),
-  category: z.enum(SALES_CATEGORIES).optional(),
+  category: categoryKey.optional(),
   subcategoryId: z.uuid().optional(),
   productId: z.uuid().optional(),
   brand: z.string().trim().max(60).optional(),

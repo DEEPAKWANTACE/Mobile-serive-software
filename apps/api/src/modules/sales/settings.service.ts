@@ -1,6 +1,6 @@
 import {
   ROLES,
-  SALES_CATEGORIES,
+  BLANK_CATEGORY_DEFAULT,
   SALES_GSTIN_ROLES,
   type SalesBranchSettingsData,
   type SalesGstinData,
@@ -13,7 +13,7 @@ import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { assertCan, audit, financialYear, seriesNumber, viewBranch, workBranch, type Actor } from './core.ts';
 
-const blank = { gstRate: 18, hsnCode: null, warranty: null, warrantyTerms: null };
+const blank = BLANK_CATEGORY_DEFAULT;
 export const DEFAULTS: SalesSettingsData = {
   costMethod: 'LATEST',
   taxInclusive: true,
@@ -22,13 +22,15 @@ export const DEFAULTS: SalesSettingsData = {
   invoiceNotes: null,
 };
 
+export const defaultsOf = (s: Pick<SalesSettingsData, 'categoryDefaults'>, category: string) => s.categoryDefaults[category] ?? blank;
+
 export async function salesSettings(): Promise<SalesSettingsData> {
   const row = await prisma.salesSettings.findUnique({ where: { id: 'default' } });
   if (!row) return DEFAULTS;
   return {
     costMethod: row.costMethod === 'AVERAGE' ? 'AVERAGE' : 'LATEST',
     taxInclusive: row.taxInclusive,
-    categoryDefaults: { ...DEFAULTS.categoryDefaults, ...(row.categoryDefaults as Partial<SalesSettingsData['categoryDefaults']>) },
+    categoryDefaults: { ...DEFAULTS.categoryDefaults, ...(row.categoryDefaults as SalesSettingsData['categoryDefaults']) },
     payModesOff: row.payModesOff as SalesSettingsData['payModesOff'],
     invoiceNotes: row.invoiceNotes,
   };
@@ -117,12 +119,14 @@ export async function updateSettings({ updateProducts, ...data }: SalesSettingsU
   if (actor.role !== ROLES.SUPER_ADMIN) throw HttpError.forbidden('Only the Super Admin can change these settings');
   const old = await salesSettings();
   data.invoiceNotes ??= null;
+  // A category added while this form was open keeps its defaults.
+  data.categoryDefaults = { ...old.categoryDefaults, ...data.categoryDefaults };
   return prisma.$transaction(async (tx) => {
     await tx.salesSettings.upsert({ where: { id: 'default' }, create: { id: 'default', ...data }, update: data });
     const productsUpdated: Record<string, number> = {};
-    for (const category of SALES_CATEGORIES.filter((c) => updateProducts.includes(c))) {
-      const from = old.categoryDefaults[category].gstRate;
-      const to = data.categoryDefaults[category].gstRate;
+    for (const category of Object.keys(data.categoryDefaults).filter((c) => updateProducts.includes(c))) {
+      const from = defaultsOf(old, category).gstRate;
+      const to = defaultsOf(data, category).gstRate;
       if (from === to) continue;
       // Products with a rate of their own keep it; saved bills keep the rate they were made with.
       productsUpdated[category] = (await tx.salesProduct.updateMany({ where: { category, gstRate: from }, data: { gstRate: to } })).count;

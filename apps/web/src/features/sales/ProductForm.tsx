@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { SALES_CATEGORIES, SALES_CATEGORY_LABELS, SALES_CONDITION_LABELS, SALES_CONDITIONS, type SalesCategory, type SalesProductDto, type SalesSettingsDto, type SalesSubcategoryDto } from '@msm/shared';
+import { SALES_CONDITION_LABELS, SALES_CONDITIONS, type SalesCategory, type SalesProductDto, type SalesSettingsDto, type SalesSubcategoryDto } from '@msm/shared';
 import { Field, inputClass } from '@/components/ui/Field';
 import { FormActions } from '@/components/ui/FormActions';
 import { SuggestInput } from '@/components/ui/SuggestInput';
 import { api } from '@/lib/api-client';
 import { useSalesOptions } from './access';
-import { Switch, useSales, useSalesSave } from './common';
+import { Switch, useSales, useSalesCategories, useSalesSave } from './common';
 
 const FIELDS = ['code', 'name', 'category', 'subcategoryId', 'brand', 'model', 'color', 'hsnCode', 'gstRate', 'sellingPrice', 'warranty', 'reorderLevel'];
 
@@ -23,6 +23,7 @@ function Form({ product, initial, settings, onDone, onCancel }: {
 }) {
   const { data: subcategories } = useSales<SalesSubcategoryDto[]>('subcategories');
   const options = useSalesOptions();
+  const categories = useSalesCategories();
   const defaultsOf = (c: SalesCategory) => {
     const d = settings?.categoryDefaults[c];
     return { hsnCode: d?.hsnCode ?? '', gstRate: String(d?.gstRate ?? 0), warranty: d?.warranty ?? '' };
@@ -51,7 +52,7 @@ function Form({ product, initial, settings, onDone, onCancel }: {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Category" required error={errors.category}>
           <select value={v.category} onChange={(e) => { const category = e.target.value as SalesCategory; set({ category, subcategoryId: '', ...(!product && defaultsOf(category)) }); }} className={inputClass}>
-            {SALES_CATEGORIES.map((c) => <option key={c} value={c}>{SALES_CATEGORY_LABELS[c]}</option>)}
+            {categories.all.filter((c) => c.isActive || c.key === v.category).map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
           </select>
         </Field>
         <Field label="Subcategory" error={errors.subcategoryId} hint="Manage them in the Subcategories tab of Products & Stock">

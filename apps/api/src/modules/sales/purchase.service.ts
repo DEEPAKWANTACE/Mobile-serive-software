@@ -1,4 +1,5 @@
 import {
+  tracksImei,
   roundMoney,
   type Paginated,
   type SalesPurchaseData,
@@ -151,7 +152,7 @@ export async function createPurchase(data: SalesPurchaseData, actor: Actor) {
   for (const i of data.items) {
     const p = products.get(i.productId);
     if (!p) throw HttpError.badRequest('A selected product no longer exists or is switched off');
-    if (p.category === 'MOBILE' && i.phones.length !== i.quantity) throw HttpError.badRequest(`Enter the IMEI of all ${i.quantity} pieces of ${p.name} (${i.phones.length} entered)`);
+    if (tracksImei(p.category) && i.phones.length !== i.quantity) throw HttpError.badRequest(`Enter the IMEI of all ${i.quantity} pieces of ${p.name} (${i.phones.length} entered)`);
   }
 
   const subtotal = sum(data.items.map((i) => i.quantity * i.rate));
@@ -176,7 +177,7 @@ export async function createPurchase(data: SalesPurchaseData, actor: Actor) {
     for (const i of items) {
       await recordCost(tx, i.productId, i.quantity, i.unitCost);
       if (i.sellingPrice) await tx.salesProduct.update({ where: { id: i.productId }, data: { sellingPrice: i.sellingPrice } });
-      const isMobile = products.get(i.productId)!.category === 'MOBILE';
+      const isMobile = tracksImei(products.get(i.productId)!.category);
       if (isMobile) await addPhones(tx, { productId: i.productId, branchId, phones: i.phones, cost: i.unitCost, purchaseId: purchase.id });
       await moveStock(tx, {
         productId: i.productId, branchId, type: 'PURCHASE', quantity: i.quantity, unitCost: i.unitCost, imeis: isMobile ? i.phones.map((p) => p.imei1) : [],

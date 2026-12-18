@@ -5,7 +5,7 @@ import type { SalesImportResult } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
 import { api } from '@/lib/api-client';
 import { downloadXlsx } from '@/lib/xlsx';
-import { useSalesSave } from './common';
+import { useSalesCategories, useSalesSave } from './common';
 
 /** Heading in the sheet → field. The first spelling is the one in the sample file. */
 const COLUMNS: [field: string, ...headings: string[]][] = [
@@ -30,7 +30,6 @@ function toRow(field: string, value: unknown): unknown {
   const text = asText(value);
   if (!text) return undefined;
   if (NUMBERS.has(field)) return text.replace(/[₹,%\s]/g, '');
-  if (field === 'category') return /^mob|phone/i.test(text) ? 'MOBILE' : /^acc/i.test(text) ? 'ACCESSORY' : /^oth/i.test(text) ? 'OTHER' : text;
   if (field === 'condition') return /used|old|second/i.test(text) ? 'USED' : 'NEW';
   return text;
 }
@@ -49,6 +48,7 @@ async function readSheet(file: File) {
 
 /** Opening stock from Excel: checked first, every mistake listed with its row, and saved only when all rows are right. */
 export function ImportStockForm({ branchId, place, onDone }: { branchId: string; place: string; onDone: () => void }) {
+  const { options } = useSalesCategories();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; rows: Record<string, unknown>[] }>();
   const [check, setCheck] = useState<SalesImportResult>();
@@ -73,7 +73,8 @@ export function ImportStockForm({ branchId, place, onDone }: { branchId: string;
     <div className="space-y-4 text-sm">
       <ol className="list-decimal space-y-1 pl-5 text-slate-600">
         <li>Download the sample and fill it. Keep the headings.</li>
-        <li>Mobiles: one row per phone with its IMEI. Others: one row with the quantity.</li>
+        <li>Category: {options.map((o) => o.label).join(', ')}.</li>
+        <li>Categories tracked by IMEI: one row per piece with its IMEI. Others: one row with the quantity.</li>
         <li>A new part code adds the product. A known one only adds stock.</li>
       </ol>
       <div className="flex flex-wrap gap-2">

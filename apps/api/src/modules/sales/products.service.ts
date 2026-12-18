@@ -1,4 +1,5 @@
 import {
+  tracksImei,
   salesImportRowSchema,
   type SalesCategory,
   type SalesCondition,
@@ -17,8 +18,9 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { addPhones, assertCan, audit, imeisInStock, moveStock, nextNumber, pieceCost, recordCost, searchWords, seesCost, sum, viewBranch, workBranch, type Tx, type Actor } from './core.ts';
+import { assertCategory, categoryNames } from './categories.service.ts';
 import { rememberOptions } from './options.service.ts';
-import { salesSettings } from './settings.service.ts';
+import { defaultsOf, salesSettings } from './settings.service.ts';
 
 // ─── Subcategories ──────────────────────────────────────────────────────────
 
@@ -34,6 +36,7 @@ async function assertFreeSubcategory(category: SalesCategory, name: string, exce
 
 export async function createSubcategory(data: { category: SalesCategory; name: string }, actor: Actor) {
   assertCan(actor, 'manageProducts');
+  await assertCategory(data.category);
   await assertFreeSubcategory(data.category, data.name);
   return prisma.$transaction(async (tx) => {
     const row = await tx.salesSubcategory.create({ data });
@@ -136,9 +139,10 @@ export async function listNames() {
   return { brands: [...new Set(rows.map((r) => r.brand!))], models: rows.filter((r) => r.model).map((r) => ({ brand: r.brand!, model: r.model! })) };
 }
 
-const CODE_PREFIX: Record<SalesCategory, string> = { MOBILE: 'MOB', ACCESSORY: 'ACC', OTHER: 'OTH' };
+/** MOB-0001, ACC-0001…; an added category uses the first letters of its name. */
+const CODE_PREFIX: Record<string, string> = { MOBILE: 'MOB', ACCESSORY: 'ACC', OTHER: 'OTH' };
 async function freeCode(tx: Tx, category: SalesCategory, condition: SalesCondition) {
-  const prefix = condition === 'USED' ? 'OLD' : CODE_PREFIX[category];
+  const prefix = condition === 'USED' ? 'OLD' : (CODE_PREFIX[category] ?? ((await categoryNames())(category).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'PRD'));
   for (;;) {
     const code = `${prefix}-${String(await nextNumber(tx, `CODE:${prefix}`)).padStart(4, '0')}`;
     if (!(await tx.salesProduct.findUnique({ where: { code }, select: { id: true } }))) return code;
@@ -155,6 +159,7 @@ const duplicateCode = () => HttpError.badRequest('Invalid request', { code: ['Th
 
 export async function createProduct({ code, ...data }: SalesProductCreateData, actor: Actor) {
   assertCan(actor, 'manageProducts');
+  await assertCategory(data.category);
   await assertSubcategory(data.category, data.subcategoryId);
   if (code && (await prisma.salesProduct.findUnique({ where: { code }, select: { id: true } }))) throw duplicateCode();
   return prisma.$transaction(async (tx) => {
@@ -171,6 +176,7 @@ export async function updateProduct(id: string, data: SalesProductUpdateData, ac
   if (!before) throw HttpError.notFound('Product not found');
   const category = data.category ?? before.category;
   if (category !== before.category && before._count.movements) throw HttpError.badRequest('Invalid request', { category: ['This product already has stock records, so its category is fixed'] });
+  if (category !== before.category) await assertCategory(category);
   if (data.subcategoryId || data.category) await assertSubcategory(category, data.subcategoryId === undefined ? before.subcategoryId : data.subcategoryId);
   if (data.isActive === false && before.stocks.some((s) => s.quantity > 0)) throw HttpError.conflict(`${before.name} still has stock`);
   if (data.code && data.code !== before.code && (await prisma.salesProduct.findUnique({ where: { code: data.code }, select: { id: true } }))) throw duplicateCode();
@@ -190,12 +196,13 @@ export async function usedPhoneProduct(tx: Tx, brand: string, model: string) {
   const same = (equals: string) => ({ equals, mode: 'insensitive' as const });
   const found = await tx.salesProduct.findFirst({ where: { category: 'MOBILE', condition: 'USED', isActive: true, brand: same(brand), model: same(model) }, select: { id: true, name: true } });
   if (found) return found;
-  const { taxInclusive, categoryDefaults } = await salesSettings();
+  const settings = await salesSettings();
+  const defaults = defaultsOf(settings, 'MOBILE');
   await rememberOptions(tx, { brand, model });
   return tx.salesProduct.create({
     data: {
       code: await freeCode(tx, 'MOBILE', 'USED'), name: `${brand} ${model} (second-hand)`, category: 'MOBILE', condition: 'USED', brand, model,
-      hsnCode: categoryDefaults.MOBILE.hsnCode, gstRate: categoryDefaults.MOBILE.gstRate, taxInclusive,
+      hsnCode: defaults.hsnCode, gstRate: defaults.gstRate, taxInclusive: settings.taxInclusive,
     },
     select: { id: true, name: true },
   });
@@ -225,6 +232,15 @@ export async function importStock(data: SalesImportData, actor: Actor): Promise<
     (await prisma.salesProduct.findMany({ where: { code: { in: rows.map((r) => r.row.code) } }, select: { id: true, code: true, category: true, isActive: true } })).map((p) => [p.code, p]),
   );
   const inStock = new Set(await imeisInStock(prisma, rows.flatMap(({ row }) => [row.imei1, row.imei2].filter((v): v is string => !!v))));
+  const active = await prisma.salesCategory.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } });
+  /** By its name in the sheet; "mobiles", "acc" and the like still mean the first three. */
+  const categoryOf = (text?: string | null) => {
+    if (!text) return undefined;
+    const t = text.toLowerCase();
+    const named = active.find((c) => c.name.toLowerCase() === t || c.key.toLowerCase() === t);
+    const short = /^mob|phone/.test(t) ? 'MOBILE' : /^acc/.test(t) ? 'ACCESSORY' : /^oth/.test(t) ? 'OTHER' : undefined;
+    return named?.key ?? active.find((c) => c.key === short)?.key;
+  };
   const seen = new Set<string>();
   const groups = new Map<string, Group>();
 
@@ -232,10 +248,10 @@ export async function importStock(data: SalesImportData, actor: Actor): Promise<
     const product = known.get(row.code);
     let group = groups.get(row.code);
     if (!group) {
-      const category = product?.category ?? row.category;
+      const category = product?.category ?? categoryOf(row.category);
       if (!product && !mayCreate) { fail(index, `Part code ${row.code} is not in the product list`); continue; }
       if (product && !product.isActive) { fail(index, `${row.code} is switched off in the product list`); continue; }
-      if (!category) { fail(index, 'category: Mobile, Accessories or Other'); continue; }
+      if (!category) { fail(index, `category: ${active.map((c) => c.name).join(', ')}`); continue; }
       if (!product && !row.name) { fail(index, 'name: Enter the product name'); continue; }
       group = { first: row, productId: product?.id ?? null, category, quantity: 0, value: 0, phones: [], sellingPrice: null };
       groups.set(row.code, group);
@@ -243,7 +259,7 @@ export async function importStock(data: SalesImportData, actor: Actor): Promise<
     if (row.sellingPrice != null) group.sellingPrice = row.sellingPrice;
     // Without a cost the whole selling price would count as profit.
     if ((row.quantity > 0 || row.imei1) && !row.purchaseRate) { fail(index, 'purchaseRate: Enter the purchase rate'); continue; }
-    if (group.category === 'MOBILE') {
+    if (tracksImei(group.category)) {
       if (!row.imei1) {
         if (row.quantity > 0) fail(index, 'imei1: One row per phone, with its IMEI');
         continue;
@@ -274,7 +290,7 @@ export async function importStock(data: SalesImportData, actor: Actor): Promise<
       const subcategories = new Map((await tx.salesSubcategory.findMany()).map((s) => [`${s.category}|${s.name.toLowerCase()}`, s.id]));
       for (const g of groups.values()) {
         const r = g.first;
-        const defaults = settings.categoryDefaults[g.category];
+        const defaults = defaultsOf(settings, g.category);
         let productId = g.productId;
         if (!productId) {
           let subcategoryId: string | null = null;

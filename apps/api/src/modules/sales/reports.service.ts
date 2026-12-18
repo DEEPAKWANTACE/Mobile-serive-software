@@ -1,7 +1,6 @@
 import {
   ROLES,
   roundMoney,
-  SALES_CATEGORY_LABELS,
   SALES_PAY_MODE_LABELS,
   SALES_PAY_MODES,
   SALES_REPORTS,
@@ -21,6 +20,7 @@ import { businessRange, businessToday, optionalBusinessRange } from '../../lib/b
 import { HttpError } from '../../lib/http-error.ts';
 import { prisma } from '../../lib/prisma.ts';
 import { assertCan, pieceCost, seesCost, sum, viewBranch, type Actor } from './core.ts';
+import { categoryNames } from './categories.service.ts';
 import { salesSettings } from './settings.service.ts';
 
 type Row = Record<string, string | number | null>;
@@ -53,7 +53,7 @@ const invoiceSelect = {
 type Entry = {
   at: Date;
   invoice: Prisma.SalesInvoiceGetPayload<{ select: typeof invoiceSelect }>;
-  line: { category: keyof typeof SALES_CATEGORY_LABELS; subcategory: string | null; code: string; name: string; brand: string | null; model: string | null; gstRate: number };
+  line: { category: string; subcategory: string | null; code: string; name: string; brand: string | null; model: string | null; gstRate: number };
   sold: number; returned: number; gross: number; discount: number; sales: number; returns: number;
   /** Net of returns, without GST. */
   taxable: number; gst: number; cost: number;
@@ -143,11 +143,12 @@ const productHead = (e: Entry): Row => ({ code: e.line.code, name: e.line.name, 
 async function stockReport(q: SalesReportQuery, branchId: string | undefined, cost: boolean): Promise<Result> {
   const branch = branchId ? { branchId } : {};
   const range = businessRange(q.from, q.to);
-  const [products, before, during, settings] = await Promise.all([
+  const [products, before, during, settings, categoryName] = await Promise.all([
     prisma.salesProduct.findMany({ where: productFilter(q), orderBy: [{ category: 'asc' }, { name: 'asc' }] }),
     prisma.salesMovement.groupBy({ by: ['productId'], where: { ...branch, createdAt: { lt: range.gte } }, _sum: { quantity: true } }),
     prisma.salesMovement.groupBy({ by: ['productId', 'type'], where: { ...branch, createdAt: range }, _sum: { quantity: true } }),
     salesSettings(),
+    categoryNames(),
   ]);
   const opening = new Map(before.map((r) => [r.productId, r._sum.quantity ?? 0]));
   const moved = new Map<string, Record<string, number>>();
@@ -168,7 +169,7 @@ async function stockReport(q: SalesReportQuery, branchId: string | undefined, co
       if (!start && !Object.keys(m).length) return [];
       const rate = pieceCost(p, settings.costMethod);
       return [{
-        category: SALES_CATEGORY_LABELS[p.category], code: p.code, name: p.name, brand: p.brand, model: p.model, opening: start, in: get('OPENING', 'PURCHASE', 'PURCHASE_CANCEL'), transfer: get('TRANSFER_IN', 'TRANSFER_OUT'),
+        category: categoryName(p.category), code: p.code, name: p.name, brand: p.brand, model: p.model, opening: start, in: get('OPENING', 'PURCHASE', 'PURCHASE_CANCEL'), transfer: get('TRANSFER_IN', 'TRANSFER_OUT'),
         sold: -get('SALE', 'SALE_CANCEL'), returned: get('RETURN'), other: get('EXCHANGE_IN', 'EXCHANGE_OUT', 'ADJUSTMENT'), closing, ...(cost && { cost: rate, costValue: roundMoney(rate * closing) }),
         rate: n(p.sellingPrice), saleValue: roundMoney(n(p.sellingPrice) * closing),
       }];
@@ -177,6 +178,7 @@ async function stockReport(q: SalesReportQuery, branchId: string | undefined, co
 }
 
 async function purchaseReport(q: SalesReportQuery, branchId?: string): Promise<Result> {
+  const categoryName = await categoryNames();
   const items = await prisma.salesPurchaseItem.findMany({
     where: { product: productFilter(q), purchase: { cancelledAt: null, purchaseDate: { gte: q.from, lte: q.to }, ...(branchId && { branchId }) } },
     include: { product: { select: { code: true, name: true, category: true, brand: true, model: true } }, purchase: { select: { purchaseDate: true, billNumber: true, supplier: { select: { name: true, gstin: true } } } } },
@@ -192,7 +194,7 @@ async function purchaseReport(q: SalesReportQuery, branchId?: string): Promise<R
       const taxable = roundMoney(n(i.unitCost) * i.quantity);
       const gst = roundMoney((taxable * n(i.gstRate)) / 100);
       return {
-        date: i.purchase.purchaseDate, supplier: i.purchase.supplier.name, gstin: i.purchase.supplier.gstin, bill: i.purchase.billNumber, category: SALES_CATEGORY_LABELS[i.product.category], code: i.product.code, name: i.product.name,
+        date: i.purchase.purchaseDate, supplier: i.purchase.supplier.name, gstin: i.purchase.supplier.gstin, bill: i.purchase.billNumber, category: categoryName(i.product.category), code: i.product.code, name: i.product.name,
         brand: i.product.brand, model: i.product.model, quantity: i.quantity, rate: n(i.unitCost), taxable, gst, total: roundMoney(taxable + gst),
       };
     }),
@@ -237,7 +239,7 @@ async function build(key: SalesReportKey, q: SalesReportQuery, branchId: string 
     }
   }
 
-  const list = await entries(q, branchId);
+  const [list, categoryName] = await Promise.all([entries(q, branchId), categoryNames()]);
   const simple = (label: string, keyOf: (e: Entry) => string): Result => ({ columns: [col('label', label), ...SALES_COLUMNS], rows: bySales(group(list, keyOf, (e) => ({ label: keyOf(e) }))) });
   switch (key) {
     case 'daily':
@@ -252,8 +254,8 @@ async function build(key: SalesReportKey, q: SalesReportQuery, branchId: string 
       return { columns: [col('date', 'Date', 'date'), ...SALES_COLUMNS], rows: group(list, (e) => businessToday(e.at), (e) => ({ date: businessToday(e.at) })).sort((a, b) => String(a.date).localeCompare(String(b.date))) };
     case 'product': return { columns: [col('name', 'Product'), col('brand', 'Brand'), col('model', 'Model'), ...SALES_COLUMNS], rows: bySales(group(list, (e) => e.line.name, productHead)) };
     case 'code': return { columns: [...PRODUCT_HEAD, ...SALES_COLUMNS], rows: group(list, (e) => e.line.code, productHead).sort((a, b) => String(a.code).localeCompare(String(b.code))) };
-    case 'category': return simple('Category', (e) => SALES_CATEGORY_LABELS[e.line.category]);
-    case 'subcategory': return simple('Subcategory', (e) => `${SALES_CATEGORY_LABELS[e.line.category]} › ${e.line.subcategory ?? 'None'}`);
+    case 'category': return simple('Category', (e) => categoryName(e.line.category));
+    case 'subcategory': return simple('Subcategory', (e) => `${categoryName(e.line.category)} › ${e.line.subcategory ?? 'None'}`);
     case 'brand': return simple('Brand', (e) => e.line.brand ?? 'No brand');
     case 'model': return simple('Model', (e) => [e.line.brand, e.line.model].filter(Boolean).join(' ') || 'No model');
     case 'customer':

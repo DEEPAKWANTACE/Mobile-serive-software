@@ -13,22 +13,23 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api } from '@/lib/api-client';
 import { useSalesAccess } from './access';
+import { Categories } from './Categories';
 import { Tabs, useSales, useSalesSave } from './common';
 import { Subcategories } from './SalesStockPage';
 
-type Tab = SalesOptionType | 'SUBCATEGORY';
+type Tab = SalesOptionType | 'CATEGORY' | 'SUBCATEGORY';
 const TYPES = Object.keys(SALES_OPTION_TYPES) as SalesOptionType[];
-const TABS: { value: Tab; label: string }[] = [{ value: 'SUBCATEGORY', label: 'Subcategories' }, ...TYPES.map((value) => ({ value, label: SALES_OPTION_TYPES[value].label }))];
+const TABS: { value: Tab; label: string }[] = [{ value: 'CATEGORY', label: 'Categories' }, { value: 'SUBCATEGORY', label: 'Subcategories' }, ...TYPES.map((value) => ({ value, label: SALES_OPTION_TYPES[value].label }))];
 
 /** Every list behind the Sales dropdowns, in one place. */
 export function SalesMastersPage() {
   const { can } = useSalesAccess();
-  const [tab, setTab] = useState<Tab>('SUBCATEGORY');
+  const [tab, setTab] = useState<Tab>('CATEGORY');
   return (
     <div>
       <PageHeader title="Sales Masters" description="The lists behind the dropdowns in Sales & Trading, shared by all branches. Saved bills never change." />
       <div className="mb-4"><Tabs wrap label="List" value={tab} onChange={setTab} options={TABS} /></div>
-      {tab === 'SUBCATEGORY' ? <Subcategories manages={can.has('manageProducts')} /> : <OptionList key={tab} type={tab} />}
+      {tab === 'CATEGORY' ? <Categories /> : tab === 'SUBCATEGORY' ? <Subcategories manages={can.has('manageProducts')} /> : <OptionList key={tab} type={tab} />}
     </div>
   );
 }

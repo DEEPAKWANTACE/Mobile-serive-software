@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { Headphones, Package, Plus, Search, ShoppingCart, Smartphone, Trash2, UserRound, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  GST_STATES, roundMoney, SALES_CATEGORIES, SALES_CATEGORY_LABELS, salesLineAmounts,
+  GST_STATES, roundMoney, salesLineAmounts, tracksImei,
   type SalesBillingProduct, type SalesCategory,
 } from '@msm/shared';
 import { Button } from '@/components/ui/Button';
@@ -20,14 +20,14 @@ import { api } from '@/lib/api-client';
 import { toQueryString } from '@/lib/crud';
 import { formatCurrency } from '@/lib/format';
 import { useSalesAccess, useSalesOptions } from './access';
-import { Badge, FieldError, isPhone, NeedBranch, productInfo, StockCount, Switch, Tabs, useSales, useSalesSave, useSalesSettings } from './common';
+import { Badge, FieldError, isPhone, NeedBranch, productInfo, StockCount, Switch, Tabs, useSales, useSalesCategories, useSalesSave, useSalesSettings } from './common';
 import { ReceiptEditor, receiptProblem, receiptRow, receiptsToBody, receiptTotal, type Credit, type ReceiptRow } from './ReceiptEditor';
 
 type Phone = SalesBillingProduct['phones'][number];
 type Item = { key: string; product: SalesBillingProduct; phone: Phone | null; serial: string; quantity: string; rate: string; discount: string; warranty: string };
 type CustomerInfo = { customer: { name: string; address: string | null; gstin: string | null } | null; due: number; credits: Credit[] };
 
-const ICONS: Record<SalesCategory, typeof Smartphone> = { MOBILE: Smartphone, ACCESSORY: Headphones, OTHER: Package };
+const iconOf = (c: SalesCategory) => (tracksImei(c) ? Smartphone : c === 'ACCESSORY' ? Headphones : Package);
 const blankCustomer = { name: '', phone: '', address: '', gstin: '', stateCode: '' };
 const num = (v: string) => Number(v) || 0;
 
@@ -35,6 +35,7 @@ const num = (v: string) => Number(v) || 0;
 export function SalesBillingPage() {
   const { can } = useSalesAccess();
   const options = useSalesOptions();
+  const categories = useSalesCategories();
   const navigate = useNavigate();
   const { branchId, picker, needsBranch } = useStoreBranch();
   const settings = useSalesSettings(branchId).data?.branch;
@@ -189,12 +190,12 @@ export function SalesBillingPage() {
               ) : (
                 <ul className="-my-3 divide-y divide-slate-100">
                   {lines.map(({ item: i, amount }) => {
-                    const Icon = ICONS[i.product.category];
+                    const Icon = iconOf(i.product.category);
                     const wrong = lineProblem(i);
                     return (
                       <li key={i.key} className="py-3">
                         <div className="flex items-start gap-3">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600" title={SALES_CATEGORY_LABELS[i.product.category]}><Icon className="size-4" /></span>
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600" title={categories.nameOf(i.product.category)}><Icon className="size-4" /></span>
                           <div className="min-w-0 flex-1">
                             <div className="font-medium">{i.product.name} <span className="ml-1 font-mono text-xs font-normal text-slate-500">{i.product.code}</span></div>
                             <div className="text-xs text-slate-500">
@@ -281,6 +282,7 @@ const Line = ({ label, value }: { label: string; value: React.ReactNode }) => (
 
 /** Product type → its products, searched by part code, name, brand or model; phones are picked by IMEI. */
 function ProductFinder({ branchId, items, onAdd }: { branchId: string; items: Item[]; onAdd: (p: SalesBillingProduct, phone: Phone | null) => void }) {
+  const categories = useSalesCategories();
   const [category, setCategory] = useState<SalesCategory>('MOBILE');
   const [search, setSearch] = useState('');
   const [imei, setImei] = useState('');
@@ -295,7 +297,7 @@ function ProductFinder({ branchId, items, onAdd }: { branchId: string; items: It
     if (imei.length !== 15) return;
     let stale = false;
     void api
-      .get<SalesBillingProduct[]>(`/sales/billing/products?${toQueryString({ branchId, category: 'MOBILE', search: imei })}`)
+      .get<SalesBillingProduct[]>(`/sales/billing/products?${toQueryString({ branchId, search: imei })}`)
       .then((found) => {
         if (stale) return;
         const product = found.find((p) => p.phones.some((u) => u.imei1 === imei || u.imei2 === imei));
@@ -310,13 +312,13 @@ function ProductFinder({ branchId, items, onAdd }: { branchId: string; items: It
   return (
     <Card title="Find product" icon={Search}>
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs label="Product type" value={category} onChange={(c) => (setCategory(c), setOpenId(undefined))} options={SALES_CATEGORIES.map((c) => ({ value: c, label: SALES_CATEGORY_LABELS[c] }))} />
+        <Tabs label="Product type" value={category} onChange={(c) => (setCategory(c), setOpenId(undefined))} options={categories.options} />
         <SearchInput onSearch={setSearch} placeholder="Part code, name, brand or model" className="max-sm:w-full!" />
-        {category === 'MOBILE' && <div className="w-64 max-sm:w-full"><ImeiInput value={imei} onChange={(e) => setImei(e.target.value)} placeholder="Or scan / type IMEI" aria-label="IMEI" /></div>}
+        {tracksImei(category) && <div className="w-64 max-sm:w-full"><ImeiInput value={imei} onChange={(e) => setImei(e.target.value)} placeholder="Or scan / type IMEI" aria-label="IMEI" /></div>}
       </div>
       <ul className="mt-3 max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
         {isLoading && <li className="p-4 text-center text-sm text-slate-500">Loading…</li>}
-        {data?.length === 0 && <li className="p-4 text-center text-sm text-slate-500">No {SALES_CATEGORY_LABELS[category].toLowerCase()} found{search && ` for “${search}”`}.</li>}
+        {data?.length === 0 && <li className="p-4 text-center text-sm text-slate-500">No {categories.nameOf(category).toLowerCase()} found{search && ` for “${search}”`}.</li>}
         {data?.map((p) => {
           const open = openId === p.id;
           const phone = isPhone(p);
